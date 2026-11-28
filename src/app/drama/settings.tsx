@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useThemedStyles, type AppTheme } from '../../components/theme';
+import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dramaColors as c, DramaIconButton } from '../../components/drama/DramaUI';
 import { readDramaIdentity, saveDramaIdentity } from '../../dramas/deviceIdentity';
 
 export default function DramaSettingsScreen() {
-  const styles = useThemedStyles(createStyles);
+  const insets = useSafeAreaInsets();
   const [deviceId, setDeviceId] = useState('');
   const [userId, setUserId] = useState('');
   const [loading, setLoading] = useState(Platform.OS !== 'web');
@@ -36,7 +39,7 @@ export default function DramaSettingsScreen() {
     } finally { setSaving(false); }
   };
 
-  return <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  return <View style={[styles.page, { paddingTop: insets.top }]}><StatusBar style="light" /><View style={styles.header}><DramaIconButton name="back" label="返回短剧" onPress={() => router.back()} /><Text style={styles.headerTitle}>播放设置</Text><View style={{ width: 44 }} /></View><ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
     <Text style={styles.title}>设备信息</Text>
     <Text style={styles.explanation}>取不到播放地址时，可填写红果中的设备与用户编号。信息保存在本机，仅用于向红果请求播放地址。</Text>
     {Platform.OS === 'web' ? <Text style={styles.error}>请在 Android 或 iOS 应用中填写。</Text> : loading ? <ActivityIndicator style={styles.loader} /> : <>
@@ -54,25 +57,27 @@ export default function DramaSettingsScreen() {
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <Text style={styles.note}>修改后重新打开剧集即可生效。留空时使用本机生成的设备信息；片源是否可播以平台返回结果为准。</Text>
     </>}
-  </ScrollView>;
+  </ScrollView></View>;
 }
 
-const createStyles = (theme: AppTheme) => StyleSheet.create({
-  page: { flex: 1, backgroundColor: theme.background },
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: c.background },
+  header: { flexDirection: 'row', alignItems: 'center', height: 56, paddingHorizontal: 8 },
+  headerTitle: { flex: 1, textAlign: 'center', color: c.text, fontSize: 16 },
   content: { padding: 20, paddingBottom: 50, maxWidth: 600, width: '100%', alignSelf: 'center' },
-  title: { color: theme.ink, fontSize: 22, fontWeight: '700' },
-  explanation: { color: theme.muted, fontSize: 13, lineHeight: 21, marginTop: 10, marginBottom: 28 },
+  title: { color: c.text, fontSize: 22, fontWeight: '700' },
+  explanation: { color: c.muted, fontSize: 13, lineHeight: 21, marginTop: 10, marginBottom: 28 },
   field: { marginBottom: 20 },
-  label: { color: theme.ink, fontSize: 13, fontWeight: '700', marginBottom: 9 },
-  input: { minHeight: 50, borderWidth: 1, borderColor: theme.line, borderRadius: 6, backgroundColor: theme.paper, color: theme.ink, fontSize: 15, paddingHorizontal: 14 },
-  placeholder: { color: theme.muted },
-  save: { height: 50, borderRadius: 6, backgroundColor: theme.dark, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
-  saveText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  label: { color: c.text, fontSize: 13, fontWeight: '700', marginBottom: 9 },
+  input: { minHeight: 52, borderWidth: 1, borderColor: c.line, borderRadius: 12, backgroundColor: c.surface, color: c.text, fontSize: 15, paddingHorizontal: 14 },
+  placeholder: { color: c.muted },
+  save: { height: 50, borderRadius: 25, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
+  saveText: { color: '#251912', fontSize: 14, fontWeight: '700' },
   clear: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
-  clearText: { color: theme.danger, fontSize: 13, fontWeight: '600' },
+  clearText: { color: '#E8AD9D', fontSize: 13, fontWeight: '600' },
   disabled: { opacity: 0.5 },
   loader: { marginVertical: 40 },
-  note: { color: theme.muted, fontSize: 12, lineHeight: 20, marginTop: 28 },
-  success: { color: theme.dark, fontSize: 12, marginTop: 12 },
-  error: { color: theme.danger, fontSize: 12, marginTop: 12 },
+  note: { color: c.muted, fontSize: 12, lineHeight: 20, marginTop: 28 },
+  success: { color: c.accent, fontSize: 12, marginTop: 12 },
+  error: { color: '#FFABA0', fontSize: 12, marginTop: 12 },
 });
