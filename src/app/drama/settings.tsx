@@ -38,21 +38,21 @@ export default function DramaSettingsScreen() {
 
   return <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.title}>设备信息</Text>
-    <Text style={styles.explanation}>信息仅保存在这台设备。当前短剧仍播放公开预览，填写以下编号不会启用完整剧集。</Text>
+    <Text style={styles.explanation}>取不到播放地址时，可填写红果中的设备与用户编号。信息保存在本机，仅用于向红果请求播放地址。</Text>
     {Platform.OS === 'web' ? <Text style={styles.error}>请在 Android 或 iOS 应用中填写。</Text> : loading ? <ActivityIndicator style={styles.loader} /> : <>
       <View style={styles.field}>
-        <Text style={styles.label}>deviceId</Text>
+        <Text style={styles.label}>did · 设备编号</Text>
         <TextInput style={styles.input} value={deviceId} onChangeText={value => { setDeviceId(value); setMessage(''); }} keyboardType="number-pad" maxLength={30} autoCorrect={false} autoCapitalize="none" placeholder="设备编号" placeholderTextColor={styles.placeholder.color} accessibilityLabel="deviceId" />
       </View>
       <View style={styles.field}>
-        <Text style={styles.label}>userId</Text>
+        <Text style={styles.label}>uid · 用户编号</Text>
         <TextInput style={styles.input} value={userId} onChangeText={value => { setUserId(value); setMessage(''); }} keyboardType="number-pad" maxLength={30} autoCorrect={false} autoCapitalize="none" placeholder="用户编号" placeholderTextColor={styles.placeholder.color} accessibilityLabel="userId" />
       </View>
       <Pressable style={[styles.save, saving && styles.disabled]} onPress={() => void save()} disabled={saving} accessibilityRole="button"><Text style={styles.saveText}>保存到本机</Text></Pressable>
       {(deviceId || userId) ? <Pressable style={styles.clear} onPress={() => void save(true)} disabled={saving} accessibilityRole="button"><Text style={styles.clearText}>删除本机信息</Text></Pressable> : null}
       {message ? <Text accessibilityRole="alert" style={styles.success}>{message}</Text> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <Text style={styles.note}>完整播放还需要设备注册产生的 iid、cdid、会话信息，以及播放签名和媒体处理。请不要通过聊天发送设备编号或登录凭据。</Text>
+      <Text style={styles.note}>修改后重新打开剧集即可生效。留空时使用本机生成的设备信息；片源是否可播以平台返回结果为准。</Text>
     </>}
   </ScrollView>;
 }

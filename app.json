@@ -61,7 +61,9 @@
       "expo-system-ui",
       "expo-image",
       "expo-video",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-asset",
+      "./plugins/with-gradle-mirror"
     ],
     "experiments": {
       "typedRoutes": true

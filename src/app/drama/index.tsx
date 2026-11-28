@@ -104,7 +104,7 @@ const createStyles = (theme: AppTheme) => StyleSheet.create({
   sectionCount: { color: theme.muted, fontSize: 12 },
   row: { gap: 12 },
   card: { flex: 1, minWidth: 0, maxWidth: '50%', marginBottom: 22 },
-  poster: { width: '100%', aspectRatio: 0.72, borderRadius: 5, overflow: 'hidden', backgroundColor: theme.secondary },
+  poster: { width: '100%', aspectRatio: 0.72, borderRadius: 12, overflow: 'hidden', backgroundColor: theme.secondary },
   cardTitle: { color: theme.ink, fontSize: 13, lineHeight: 19, fontWeight: '700', marginTop: 8, minHeight: 38 },
   cardMeta: { color: theme.muted, fontSize: 11, marginTop: 3 },
   status: { marginVertical: 44 },

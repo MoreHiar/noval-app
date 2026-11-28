@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { LibraryProvider } from '../state/library';
 import { AppearanceProvider, useAppTheme } from '../state/appearance';
 import { SourceBrowser } from '../components/SourceBrowser';
+import { DramaRuntime } from '../components/DramaRuntime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -42,6 +43,7 @@ function AppNavigation() {
           <Stack.Screen name="drama/[seriesId]/[videoId]" options={{ headerShown: false }} />
         </Stack>
         <SourceBrowser />
+        <DramaRuntime />
       </LibraryProvider>
     </ThemeProvider>
   );

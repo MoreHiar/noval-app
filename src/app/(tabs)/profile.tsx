@@ -50,7 +50,7 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>短剧</Text>
         <Pressable style={styles.sourceEntry} onPress={() => router.push('/drama')} accessibilityRole="button" accessibilityLabel="打开短剧">
           <View style={styles.sourceIcon}><TabBarIcon name="dramas" color={styles.sourceIconText.color} size={18} /></View>
-          <View style={styles.sourceCopy}><Text style={styles.sourceEntryTitle}>打开短剧</Text><Text style={styles.sourceEntryHint}>浏览、搜索和播放短剧预览</Text></View>
+          <View style={styles.sourceCopy}><Text style={styles.sourceEntryTitle}>打开短剧</Text><Text style={styles.sourceEntryHint}>发现好剧，连续观看</Text></View>
           <Text style={styles.sourceChevron}>›</Text>
         </Pressable>
       </View>

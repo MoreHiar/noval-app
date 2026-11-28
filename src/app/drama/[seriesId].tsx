@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { RemoteImage } from '../../components/RemoteImage';
 import { useThemedStyles, type AppTheme } from '../../components/theme';
-import { getDrama, type DramaDetail } from '../../dramas/hongguo';
+import type { DramaDetail } from '../../dramas/hongguo';
+import { getDrama } from '../../dramas/dramaService';
 
 export default function DramaDetailScreen() {
   const styles = useThemedStyles(createStyles);
@@ -35,22 +36,27 @@ export default function DramaDetailScreen() {
         <Text style={styles.summary} numberOfLines={8}>{detail.summary || '暂无简介'}</Text>
       </View>
     </View>
+    <Pressable style={styles.play} onPress={() => { const first = detail.episodes.find(e => e.playable !== false); if (first) router.push({ pathname: '/drama/[seriesId]/[videoId]', params: { seriesId, videoId: first.id } }); }} accessibilityRole="button"><Text style={styles.playText}>▶  开始观看</Text><Text style={styles.playHint}>播完自动下一集</Text></Pressable>
     <View style={styles.divider} />
-    <View style={styles.section}><Text style={styles.sectionTitle}>公开选集</Text><Text style={styles.sectionMeta}>{detail.episodes.length} 集</Text></View>
-    <View style={styles.episodes}>{detail.episodes.map(episode => <Pressable key={episode.id} style={styles.episode} onPress={() => router.push({ pathname: '/drama/[seriesId]/[videoId]', params: { seriesId, videoId: episode.id } })} accessibilityRole="button" accessibilityLabel={`预览第${episode.number}集`}><Text style={styles.episodeText}>{episode.number}</Text></Pressable>)}</View>
-    {detail.episodes.length < detail.episodeCount ? <Text style={styles.notice}>其余剧集暂无公开预览。</Text> : null}
+    <View style={styles.section}><Text style={styles.sectionTitle}>选集</Text><Text style={styles.sectionMeta}>共 {detail.episodes.length} 集</Text></View>
+    <View style={styles.episodes}>{detail.episodes.map(episode => <Pressable key={episode.id} disabled={episode.playable === false} style={[styles.episode, episode.playable === false && styles.disabled]} onPress={() => router.push({ pathname: '/drama/[seriesId]/[videoId]', params: { seriesId, videoId: episode.id } })} accessibilityRole="button" accessibilityLabel={`播放第${episode.number}集`}><Text style={styles.episodeText}>{episode.number}</Text></Pressable>)}</View>
+    {detail.episodes.length < detail.episodeCount ? <Text style={styles.notice}>目录已更新至 {detail.episodes.length} 集。</Text> : null}
   </ScrollView>;
 }
 
 const createStyles = (theme: AppTheme) => StyleSheet.create({
   page: { flex: 1, backgroundColor: theme.background }, content: { width: '100%', maxWidth: 760, alignSelf: 'center', padding: 20, paddingBottom: 70 },
   hero: { flexDirection: 'row', alignItems: 'flex-start', gap: 17 },
-  poster: { width: 112, aspectRatio: 0.72, borderRadius: 5, overflow: 'hidden', backgroundColor: theme.secondary },
+  poster: { width: 112, aspectRatio: 0.72, borderRadius: 12, overflow: 'hidden', backgroundColor: theme.secondary },
   heroText: { flex: 1, minWidth: 0 },
   title: { color: theme.ink, fontSize: 22, lineHeight: 29, fontWeight: '700' },
   meta: { color: theme.muted, fontSize: 12, marginTop: 9 },
   summary: { color: theme.ink, fontSize: 12, lineHeight: 20, marginTop: 14 },
   divider: { height: 1, backgroundColor: theme.line, marginVertical: 25 },
+  play: { minHeight: 56, backgroundColor: theme.dark, borderRadius: 14, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 25 },
+  playText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  playHint: { color: '#DBE4DE', fontSize: 11 },
+  disabled: { opacity: 0.35 },
   section: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 14 },
   sectionTitle: { color: theme.ink, fontSize: 18, fontWeight: '700' },
   sectionMeta: { color: theme.muted, fontSize: 12 },

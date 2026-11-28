@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemedStyles, type AppTheme } from '../../../components/theme';
-import { getDrama, getDramaPreview, type DramaDetail, type DramaPreview } from '../../../dramas/hongguo';
+import type { DramaDetail } from '../../../dramas/hongguo';
+import { getDrama, getDramaPlayback } from '../../../dramas/dramaService';
+import type { DramaPlayback } from '../../../dramas/playback';
 
 function clock(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -13,25 +15,32 @@ function clock(seconds: number) {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-function PreviewVideo({ preview, detail, index, onPick, onNext, bottomInset }: {
-  preview: DramaPreview;
+function EpisodeVideo({ preview, detail, index, onPick, onNext, bottomInset, pickerOpen }: {
+  preview: DramaPlayback;
   detail: DramaDetail;
   index: number;
   onPick: () => void;
   onNext: () => void;
   bottomInset: number;
+  pickerOpen: boolean;
 }) {
   const styles = useThemedStyles(createStyles);
   const player = useVideoPlayer(preview.url, instance => {
     instance.timeUpdateEventInterval = 0.5;
+    instance.audioMixingMode = 'doNotMix';
+    instance.keepScreenOnWhilePlaying = true;
     instance.play();
   });
   const [playing, setPlaying] = useState(true);
   const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState(preview.duration);
   const [controlsVisible, setControlsVisible] = useState(false);
   const [error, setError] = useState('');
   const [progressWidth, setProgressWidth] = useState(0);
+  const next = useRef(onNext);
+  useEffect(() => { next.current = onNext; }, [onNext]);
+  const advanced = useRef(false);
+  const wasPlaying = useRef(false);
 
   useEffect(() => {
     const status = player.addListener('statusChange', event => {
@@ -43,9 +52,20 @@ function PreviewVideo({ preview, detail, index, onPick, onNext, bottomInset }: {
       setPosition(event.currentTime);
       if (Number.isFinite(player.duration)) setDuration(player.duration);
     });
-    const ended = player.addListener('playToEnd', () => { setPlaying(false); setControlsVisible(true); });
-    return () => { status.remove(); playback.remove(); time.remove(); ended.remove(); };
+    const ended = player.addListener('playToEnd', () => {
+      if (advanced.current) return;
+      advanced.current = true;
+      setPlaying(false); setControlsVisible(true);
+      next.current();
+    });
+    const background = AppState.addEventListener('change', state => { if (state !== 'active') player.pause(); });
+    return () => { status.remove(); playback.remove(); time.remove(); ended.remove(); background.remove(); player.pause(); };
   }, [player]);
+
+  useEffect(() => {
+    if (pickerOpen) { wasPlaying.current = player.playing; player.pause(); }
+    else if (wasPlaying.current) { player.play(); wasPlaying.current = false; }
+  }, [pickerOpen, player]);
 
   useEffect(() => {
     if (!controlsVisible || !playing) return;
@@ -56,14 +76,14 @@ function PreviewVideo({ preview, detail, index, onPick, onNext, bottomInset }: {
   const togglePlayback = () => {
     if (playing) player.pause();
     else {
-      if (duration > 0 && position >= duration - 0.25) player.replay();
+      if (duration > 0 && position >= duration - 0.25) { advanced.current = false; player.replay(); }
       player.play();
     }
     setControlsVisible(true);
   };
 
   const seek = (fraction: number) => {
-    if (!Number.isFinite(duration) || duration <= 0) return;
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(fraction)) return;
     const target = Math.max(0, Math.min(duration, duration * fraction));
     player.seekBy(target - player.currentTime);
     setPosition(target);
@@ -78,7 +98,7 @@ function PreviewVideo({ preview, detail, index, onPick, onNext, bottomInset }: {
     </Pressable> : null}
     <View style={[styles.bottom, { paddingBottom: bottomInset + 16 }]}>
       <Text style={styles.dramaTitle} numberOfLines={2}>{detail.title}</Text>
-      <Text style={styles.episodeLabel}>第 {index + 1} 集{preview.previewOnly ? ' · 公开预览' : ''}</Text>
+      <Text style={styles.episodeLabel}>第 {detail.episodes[index].number} 集 · {preview.quality} · 自动连播</Text>
       {error ? <Text accessibilityRole="alert" style={styles.playerError}>{error}</Text> : null}
       <View style={styles.transport}>
         <Pressable onPress={togglePlayback} style={styles.transportPlay} accessibilityRole="button" accessibilityLabel={playing ? '暂停' : '播放'}><Text style={styles.transportText}>{playing ? 'Ⅱ' : '▶'}</Text></Pressable>
@@ -89,7 +109,7 @@ function PreviewVideo({ preview, detail, index, onPick, onNext, bottomInset }: {
         <Text style={styles.time}>{clock(duration)}</Text>
       </View>
       <View style={styles.actions}>
-        <Pressable style={styles.episodeAction} onPress={() => { player.pause(); onPick(); }} accessibilityRole="button" accessibilityLabel="打开选集"><Text style={styles.actionText}>选集 · {index + 1}/{detail.episodes.length} ⌄</Text></Pressable>
+        <Pressable style={styles.episodeAction} onPress={onPick} accessibilityRole="button" accessibilityLabel="打开选集"><Text style={styles.actionText}>选集 · {index + 1}/{detail.episodes.length} ⌄</Text></Pressable>
         <Pressable style={[styles.nextAction, index >= detail.episodes.length - 1 && styles.disabled]} onPress={onNext} disabled={index >= detail.episodes.length - 1} accessibilityRole="button" accessibilityLabel="下一集"><Text style={styles.actionText}>下一集 ›</Text></Pressable>
       </View>
     </View>
@@ -100,7 +120,7 @@ export default function DramaPlayerScreen() {
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { seriesId, videoId } = useLocalSearchParams<{ seriesId: string; videoId: string }>();
-  const [result, setResult] = useState<{ key: string; detail: DramaDetail | null; preview: DramaPreview | null; error: string } | null>(null);
+  const [result, setResult] = useState<{ key: string; detail: DramaDetail | null; preview: DramaPlayback | null; error: string } | null>(null);
   const [revision, setRevision] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const key = `${seriesId}:${videoId}:${revision}`;
@@ -112,13 +132,13 @@ export default function DramaPlayerScreen() {
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const controller = new AbortController();
-    Promise.all([getDrama(seriesId, controller.signal), getDramaPreview(seriesId, videoId, controller.signal)])
+    Promise.all([getDrama(seriesId, controller.signal), getDramaPlayback(seriesId, videoId, controller.signal)])
       .then(([drama, video]) => {
         if (controller.signal.aborted) return;
         if (!drama.episodes.some(episode => episode.id === videoId)) throw new Error('当前集不属于这部短剧');
         setResult({ key, detail: drama, preview: video, error: '' });
       })
-      .catch(cause => { if (!controller.signal.aborted) setResult({ key, detail: null, preview: null, error: cause instanceof Error ? cause.message : '预览加载失败' }); });
+      .catch(cause => { if (!controller.signal.aborted) setResult({ key, detail: null, preview: null, error: cause instanceof Error ? cause.message : '剧集加载失败' }); });
     return () => controller.abort();
   }, [seriesId, videoId, key]);
 
@@ -133,7 +153,7 @@ export default function DramaPlayerScreen() {
 
   return <View style={styles.screen}>
     <StatusBar style="light" />
-    {loading ? <ActivityIndicator color="#FFFFFF" style={styles.loading} /> : preview && detail && index >= 0 ? <PreviewVideo key={videoId} preview={preview} detail={detail} index={index} onPick={() => setPickerOpen(true)} onNext={() => goTo(index + 1)} bottomInset={insets.bottom} /> : <View style={styles.failure}><Text style={styles.failureText}>{error || '暂无可用预览'}</Text><Pressable style={styles.retry} onPress={() => setRevision(value => value + 1)} accessibilityRole="button"><Text style={styles.actionText}>重试</Text></Pressable></View>}
+    {loading ? <View style={styles.failure}><ActivityIndicator color="#FFFFFF" /><Text style={styles.loadingText}>正在准备本集…</Text></View> : preview && detail && index >= 0 ? <EpisodeVideo key={`${videoId}:${revision}`} preview={preview} detail={detail} index={index} pickerOpen={pickerOpen} onPick={() => setPickerOpen(true)} onNext={() => goTo(index + 1)} bottomInset={insets.bottom} /> : <View style={styles.failure}><Text style={styles.failureText}>{error || '暂无可用片源'}</Text><Pressable style={styles.retry} onPress={() => setRevision(value => value + 1)} accessibilityRole="button"><Text style={styles.actionText}>重新加载</Text></Pressable><Pressable style={styles.retry} onPress={() => router.push('/drama/settings')} accessibilityRole="button"><Text style={styles.actionText}>设备设置</Text></Pressable></View>}
     <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
       <Pressable style={styles.back} onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="返回短剧详情"><Text style={styles.backSymbol}>‹</Text></Pressable>
       <Text style={styles.topTitle} numberOfLines={1}>{detail ? `第 ${index + 1} 集` : '短剧播放'}</Text>
@@ -141,7 +161,7 @@ export default function DramaPlayerScreen() {
     {pickerOpen && detail ? <View style={styles.pickerOverlay}>
       <Pressable style={styles.scrim} onPress={() => setPickerOpen(false)} accessibilityRole="button" accessibilityLabel="关闭选集" />
       <View style={[styles.picker, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <View style={styles.pickerHeader}><View style={styles.pickerHeading}><Text style={styles.pickerTitle} numberOfLines={1}>{detail.title}</Text><Text style={styles.pickerCount}>共 {detail.episodes.length} 集 · 公开预览</Text></View><Pressable onPress={() => setPickerOpen(false)} style={styles.pickerClose} accessibilityRole="button" accessibilityLabel="关闭选集"><Text style={styles.pickerCloseText}>×</Text></Pressable></View>
+        <View style={styles.pickerHeader}><View style={styles.pickerHeading}><Text style={styles.pickerTitle} numberOfLines={1}>{detail.title}</Text><Text style={styles.pickerCount}>共 {detail.episodes.length} 集 · 播完自动下一集</Text></View><Pressable onPress={() => setPickerOpen(false)} style={styles.pickerClose} accessibilityRole="button" accessibilityLabel="关闭选集"><Text style={styles.pickerCloseText}>×</Text></Pressable></View>
         <FlatList data={detail.episodes} keyExtractor={episode => episode.id} numColumns={5} columnWrapperStyle={styles.episodeRow} contentContainerStyle={styles.episodeList} initialNumToRender={30} renderItem={({ item, index: episodeIndex }) => <Pressable style={[styles.episode, episodeIndex === index && styles.activeEpisode]} onPress={() => goTo(episodeIndex)} accessibilityRole="button" accessibilityLabel={`第${item.number}集`} accessibilityState={{ selected: episodeIndex === index }}><Text style={[styles.episodeText, episodeIndex === index && styles.activeEpisodeText]}>{item.number}</Text></Pressable>} />
       </View>
     </View> : null}
@@ -174,6 +194,7 @@ const createStyles = (_theme: AppTheme) => StyleSheet.create({
   actionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   disabled: { opacity: 0.4 },
   loading: { flex: 1 },
+  loadingText: { color: '#B0B0B8', fontSize: 13, marginTop: 18 },
   failure: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   failureText: { color: '#EEEEEE', fontSize: 13, lineHeight: 21, textAlign: 'center' },
   retry: { borderWidth: 1, borderColor: '#77777A', borderRadius: 6, minHeight: 44, minWidth: 90, alignItems: 'center', justifyContent: 'center', marginTop: 20 },

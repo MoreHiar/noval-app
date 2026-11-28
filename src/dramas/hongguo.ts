@@ -11,7 +11,7 @@ export type Drama = {
   episodeCount: number;
 };
 
-export type DramaEpisode = { id: string; number: number };
+export type DramaEpisode = { id: string; number: number; playable?: boolean };
 export type DramaDetail = Drama & { episodes: DramaEpisode[]; accessibleCount: number | null };
 export type DramaSearchPage = { items: Drama[]; page: number; hasMore: boolean };
 export type DramaPreview = { url: string; previewOnly: boolean };
@@ -176,11 +176,6 @@ export async function searchDramas(query: string, page = 1, signal?: AbortSignal
   if (!Number.isInteger(page) || page < 1 || page > 50) throw new Error('搜索页码无效');
   const params = new URLSearchParams({ aid: '8662', query: keyword, page: String(page) });
   return parseSearch(await (await get(`/api/search/result?${params}`, signal)).json(), page);
-}
-
-export async function getDrama(seriesId: string, signal?: AbortSignal): Promise<DramaDetail> {
-  if (!SERIES_ID.test(seriesId)) throw new Error('短剧编号无效');
-  return parseDetail(await (await get(`/detail?series_id=${seriesId}`, signal)).text(), seriesId);
 }
 
 export async function getDramaPreview(seriesId: string, videoId: string, signal?: AbortSignal): Promise<DramaPreview> {
