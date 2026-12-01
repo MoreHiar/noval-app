@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { LibraryProvider } from '../state/library';
 import { AppearanceProvider, useAppTheme } from '../state/appearance';
 import { SourceBrowser } from '../components/SourceBrowser';
+import { DramaRuntime } from '../components/DramaRuntime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -36,8 +37,13 @@ function AppNavigation() {
           <Stack.Screen name="book/[sourceId]/[bookId]" options={{ title: '书籍详情' }} />
           <Stack.Screen name="reader/[sourceId]/[bookId]/[chapterId]" options={{ headerShown: false, gestureEnabled: false, animation: 'none' }} />
           <Stack.Screen name="comic/[sourceId]/[bookId]/[chapterId]" options={{ headerShown: false, gestureEnabled: false, animation: 'none' }} />
+          <Stack.Screen name="drama/index" options={{ headerShown: false }} />
+          <Stack.Screen name="drama/settings" options={{ headerShown: false }} />
+          <Stack.Screen name="drama/[seriesId]" options={{ headerShown: false }} />
+          <Stack.Screen name="drama/[seriesId]/[videoId]" options={{ headerShown: false }} />
         </Stack>
         <SourceBrowser />
+        <DramaRuntime />
       </LibraryProvider>
     </ThemeProvider>
   );
