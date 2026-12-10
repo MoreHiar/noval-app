@@ -33,6 +33,7 @@ export type ChapterMeta = {
 export type Chapter = ChapterMeta & {
   paragraphs: string[];
   imageUrls?: string[];
+  imageFallbackUrls?: string[];
   fontUrl?: string;
 };
 
@@ -88,6 +89,7 @@ export type RuleSourceDocument = {
   ruleToc?: Record<string, unknown>;
   ruleContent?: Record<string, unknown>;
   ruleExplore?: Record<string, unknown> | [];
+  novalParser?: { version: 1; browser?: 'manhuahao' };
   // Preserve scripts, headers, login settings and future Legado fields verbatim.
   [key: string]: unknown;
 };

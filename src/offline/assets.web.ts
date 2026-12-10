@@ -35,7 +35,7 @@ export async function storeAsset(scope: AssetScope, owner: string, url: string, 
       const endBackground = sourceRequestPolicy.background(url);
       try {
         // These CDNs omit CORS headers; avoid sending the same asset request twice.
-        const target = /^https:\/\/(?:img\.guazicdn\.com|lf[36]-awef\.bytetos\.com)\//.test(url) ? `/api/offline-asset?url=${encodeURIComponent(url)}` : url;
+        const target = /^https:\/\/(?:img\.guazicdn\.com|img\.manhuahao\.com|s3-sign\.gimg\.top|lf[36]-awef\.bytetos\.com)\//.test(url) ? `/api/offline-asset?url=${encodeURIComponent(url)}` : url;
         response = await sourceRequestPolicy.run(url, controller.signal, () => fetch(target, { signal: controller.signal, referrerPolicy: 'no-referrer' }));
         if (!response.ok) throw new SourceHttpError(response.status, response.headers.get('retry-after'));
         const blob = await response.blob();

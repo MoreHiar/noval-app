@@ -5,10 +5,10 @@ import { createWashaiTransport } from './washai-transport';
 async function fetchDirectResponse(request: SearchRequest, signal: AbortSignal): Promise<SearchResponse> {
   let response: Response;
   try {
-    response = await fetch('/api/source-fetch', {
+    response = await fetch(request.siteOrigin ? '/api/source-site' : '/api/source-fetch', {
       method: 'POST', signal, credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: request.url, method: request.init.method, headers: request.init.headers, body: request.init.body }),
+      body: JSON.stringify({ url: request.url, method: request.init.method, headers: request.init.headers, body: request.init.body, ...(request.siteOrigin ? { siteOrigin: request.siteOrigin } : {}) }),
     });
   } catch (cause) {
     if (signal.aborted) throw cause;

@@ -1,3 +1,4 @@
+import { normalizeSiteHomepage } from './site-policy';
 import type { ManagedSource, RuleManagedSource, RuleSourceDocument } from '../domain/books';
 
 export const isRuleSource = (entry: ManagedSource): entry is RuleManagedSource => entry.kind === 'legado';
@@ -30,6 +31,12 @@ export function parseRuleSource(raw: unknown): RuleSourceDocument {
     // Some Legado exports use an empty list for an absent discovery rule.
     if (key === 'ruleExplore' && Array.isArray(item[key]) && item[key].length === 0) continue;
     if (item[key] !== undefined && (typeof item[key] !== 'object' || item[key] === null || Array.isArray(item[key]))) throw new Error(`${key} 必须是规则对象。`);
+  }
+  if (item.novalParser !== undefined) {
+    const parser = item.novalParser as Record<string, unknown> | null;
+    if (!parser || typeof parser !== 'object' || Array.isArray(parser) || parser.version !== 1 || (parser.browser !== undefined && parser.browser !== 'manhuahao')) throw new Error('自动解析书源的配置无效。');
+    const homepage = new URL(normalizeSiteHomepage(String(item.bookSourceUrl)));
+    if (parser.browser === 'manhuahao' && (homepage.protocol !== 'https:' || !['www.manhuahao.com', 'manhuahao.com', 'm.manhuahao.com'].includes(homepage.hostname))) throw new Error('漫画号的动态图片适配仅支持漫画号网站。');
   }
   return item as RuleSourceDocument;
 }

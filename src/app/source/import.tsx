@@ -112,7 +112,7 @@ export default function SourceImportScreen() {
             <View style={s.switchCopy}><Text style={s.switchLabel}>覆盖 {conflicts} 个重复书源</Text><Text style={s.switchHint}>按 bookSourceUrl 匹配。默认跳过；覆盖会替换规则与启用状态。</Text></View>
             <Switch value={replace} onValueChange={setReplace} disabled={locked} accessibilityLabel="覆盖重复书源" thumbColor={theme.paper} trackColor={{ true: theme.dark }} />
           </View>}
-          <Text style={s.helper}>导入会保存完整原始配置。当前在线解析与脚本运行尚未接入，导入成功不代表网站已可搜索或阅读。</Text>
+          <Text style={s.helper}>导入会保存完整原始配置。JSON 导入仅校验配置格式。需要实测的网站，可在书源管理中使用「解析书源」。</Text>
           <SourceButton onPress={importNow} disabled={locked || !ready} style={styles.fullAction}>{busy ? '导入中…' : '确认导入'}</SourceButton>
         </View>}
       </Page>

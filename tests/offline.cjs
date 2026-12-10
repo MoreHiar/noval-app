@@ -224,3 +224,23 @@ test('same-source books queue and queued cancellation does not block the active 
   finish(); await first; await third;
   assert.deepEqual((await repository.getDownload(book.sourceId, book.id)).completed, ['1']);
 });
+
+test('cached manga images use their public backup on failure and retain rate-limit backoff', async t => {
+  const { repository } = await harness(t);
+  const assets = require('../src/offline/assets.ts');
+  const store = assets.storeAsset;
+  const attempts = [];
+  t.mock.method(assets, 'storeAsset', async (scope, owner, url, signal) => {
+    attempts.push(url);
+    if (url.includes('/expired')) throw new Error('HTTP 403');
+    if (url.includes('/limited')) { const error = new Error('HTTP 429'); error.status = 429; throw error; }
+    return store(scope, owner, url, signal);
+  });
+  const local = await repository.localizeChapter({ ...chapter('1'), imageUrls: ['https://cdn/expired'], imageFallbackUrls: ['https://backup/image'] }, 'downloads', 'owner');
+  assert.deepEqual(attempts, ['https://cdn/expired', 'https://backup/image']);
+  assert.equal(local.imageFallbackUrls, undefined);
+  assert.equal(local.imageUrls.length, 1);
+  attempts.length = 0;
+  await assert.rejects(repository.localizeChapter({ ...chapter('2'), imageUrls: ['https://cdn/limited'], imageFallbackUrls: ['https://backup/image'] }, 'downloads', 'owner'), /429/);
+  assert.deepEqual(attempts, ['https://cdn/limited']);
+});

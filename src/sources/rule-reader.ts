@@ -1,3 +1,5 @@
+import { sourceSiteOrigin } from './site-policy';
+import { loadBrowserPage } from './browser-session';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
 import type { Book, Chapter, ChapterMeta, RuleSourceDocument } from '../domain/books';
@@ -68,6 +70,8 @@ export function createRuleReader(document: RuleSourceDocument) {
     if (typeof contentRule !== 'string' || !contentRule.trim()) return undefined;
     compileFieldRule(contentRule);
     const sourceId = ruleSourceId(document);
+    const siteOrigin = sourceSiteOrigin(document);
+    const readPage = (url: string, signal?: AbortSignal) => fetchReadingPage(url, signal, 20000, siteOrigin);
     const isManga = document.bookSourceType === 2;
     const details = new Map<string, Promise<{ book: Book; chaptersUrl: string }>>();
     const catalogs = new Map<string, ChapterMeta[]>();
@@ -76,7 +80,7 @@ export function createRuleReader(document: RuleSourceDocument) {
       if (old) return old;
       const promise = (async () => {
         const url = bookUrlFromId(bookId).toString();
-        const node = root(await fetchReadingPage(url, signal));
+        const node = root(await readPage(url, signal));
         if (!node) throw new Error('书源未返回作品详情。');
         let coverUrl: string | undefined;
         try { if (cover(node)) coverUrl = httpUrl(cover(node), url); } catch { /* Cover is optional. */ }
@@ -98,7 +102,7 @@ export function createRuleReader(document: RuleSourceDocument) {
         const cached = catalogs.get(bookId);
         if (cached) return cached;
         const { chaptersUrl } = await detail(bookId, signal);
-        const body = await fetchReadingPage(chaptersUrl, signal);
+        const body = await readPage(chaptersUrl, signal);
         const seen = new Set<string>();
         const chapters = chapterList(body).slice(0, 20000).flatMap(item => {
           const name = chapterName(item).trim();
@@ -121,11 +125,21 @@ export function createRuleReader(document: RuleSourceDocument) {
         const chapter = chapters.find(item => item.id === chapterId);
         if (!chapter) return null;
         const url = bookUrlFromId(chapterId).toString();
-        const body = await fetchReadingPage(url, signal);
+        let body: string;
+        if (document.novalParser?.browser === 'manhuahao') {
+          body = (await loadBrowserPage({ source: 'manhuahao', name: document.bookSourceName, url, selector: contentRule, purpose: '加载漫画图片' }, signal)).html;
+        } else body = await readPage(url, signal);
         if (isManga) {
           const imageUrls = imageUrlsFromRule(body, contentRule, url);
+          console.log('imageUrls', imageUrls, body, contentRule, url);
           if (!imageUrls.length) throw new Error('此话没有可读取的图片，请检查漫画正文规则。');
-          return { ...chapter, paragraphs: [], imageUrls };
+          const fallbacks = new Map(selectAll('#noval-site-images img', parseDocument(body)).flatMap(node => {
+            if (!('attribs' in node)) return [];
+            const attrs = node.attribs as Record<string, string>;
+            try { return attrs['data-original'] && attrs['data-fallback-src'] ? [[httpUrl(attrs['data-original'], url), httpUrl(attrs['data-fallback-src'], url)] as const] : []; } catch { return []; }
+          }));
+          const imageFallbackUrls = imageUrls.map(image => fallbacks.get(image) ?? '');
+          return { ...chapter, paragraphs: [], imageUrls, ...(imageFallbackUrls.some(Boolean) ? { imageFallbackUrls } : {}) };
         }
         const node = root(body);
         const value = node ? compileFieldRule(contentRule)(node) : '';

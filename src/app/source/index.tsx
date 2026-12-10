@@ -99,7 +99,8 @@ export default function SourcesScreen() {
               <TabBarIcon name="sources" color={theme.dark} size={26} />
             </View>
             <View style={styles.toolbar}>
-              <SourceButton style={styles.importAction} onPress={() => { setMessage(''); setError(''); router.push('/source/import'); }} disabled={!ready || busy || selecting}>⇧  导入书源</SourceButton>
+              <SourceButton style={styles.importAction} onPress={() => { setMessage(''); setError(''); router.push('/source/analyze'); }} disabled={!ready || busy || selecting}>解析书源</SourceButton>
+              <SourceButton secondary style={styles.importAction} onPress={() => { setMessage(''); setError(''); router.push('/source/import'); }} disabled={!ready || busy || selecting}>导入 JSON</SourceButton>
               <SourceButton secondary onPress={() => { setMessage(''); setError(''); router.push('/source/edit'); }} disabled={!ready || busy || selecting}>＋  新增</SourceButton>
             </View>
             <View style={styles.search}>
@@ -121,7 +122,7 @@ export default function SourcesScreen() {
             {message ? <SourceMessage>{message}</SourceMessage> : null}
           </View>
         }
-        ListEmptyComponent={ready ? <View style={styles.empty}><Text style={styles.emptyTitle}>{sourceDefinitions.length ? '没有匹配的书源' : '添加第一个书源'}</Text><Text style={styles.emptyHint}>{sourceDefinitions.length ? '试试其他关键词或筛选条件。' : '从 JSON 地址、文件或粘贴内容导入。'}</Text></View> : !storageError ? <ActivityIndicator color={theme.dark} style={styles.loading} /> : undefined}
+        ListEmptyComponent={ready ? <View style={styles.empty}><Text style={styles.emptyTitle}>{sourceDefinitions.length ? '没有匹配的书源' : '添加第一个书源'}</Text><Text style={styles.emptyHint}>{sourceDefinitions.length ? '试试其他关键词或筛选条件。' : '填写网站首页解析，或导入已有的 JSON 书源。'}</Text></View> : !storageError ? <ActivityIndicator color={theme.dark} style={styles.loading} /> : undefined}
         ListFooterComponent={<Text style={styles.runtimeHint}>部分书源需要网站验证，或使用当前无法读取的规则。搜索失败时，可在搜索页查看各书源的具体原因。</Text>}
         renderItem={({ item, index }) => (
           <View style={[styles.source, !item.enabled && styles.disabledSource]}>

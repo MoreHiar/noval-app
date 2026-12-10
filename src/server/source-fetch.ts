@@ -1,3 +1,4 @@
+import { assertSiteTarget } from '../sources/site-policy';
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -49,7 +50,7 @@ export function validateSourceTarget(input: string): URL {
   return url;
 }
 
-const assetHosts = new Set(['img.guazicdn.com', 'lf3-awef.bytetos.com', 'lf6-awef.bytetos.com']);
+const assetHosts = new Set(['img.guazicdn.com', 'img.manhuahao.com', 's3-sign.gimg.top', 'lf3-awef.bytetos.com', 'lf6-awef.bytetos.com']);
 export function validateAssetTarget(input: string): URL {
   const url = new URL(input);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !assetHosts.has(url.hostname)) throw new Error('不支持此离线资源地址。');
@@ -58,9 +59,9 @@ export function validateAssetTarget(input: string): URL {
 
 type RelayInput = { url: string; method: string; headers: Record<string, string>; body?: string };
 
-// Resolve once, reject local addresses, then pin that address to the outgoing socket.
-async function requestSource(input: RelayInput, signal: AbortSignal, asset = false) {
-  const url = asset ? validateAssetTarget(input.url) : validateSourceTarget(input.url);
+// Resolve once, reject local addresses, then pin the validated addresses to outgoing sockets.
+async function requestSource(input: RelayInput, signal: AbortSignal, asset = false, scopedTarget?: (input: string) => URL) {
+  const url = scopedTarget ? scopedTarget(input.url) : asset ? validateAssetTarget(input.url) : validateSourceTarget(input.url);
   const maxSize = asset ? 20 * 1024 * 1024 : MAX_SIZE;
   signal.throwIfAborted();
   let abortLookup: () => void = () => undefined;
@@ -75,8 +76,12 @@ async function requestSource(input: RelayInput, signal: AbortSignal, asset = fal
   return new Promise<{ status: number; contentType: string; body: string; location?: string; retryAfter?: string }>((resolve, reject) => {
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const outgoing = send(url, {
-      method: input.method, signal, family: address.family,
-      lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
+      method: input.method, signal,
+      ...(scopedTarget ? { autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 750 } : { family: address.family }),
+      lookup: (_hostname, options, callback) => {
+        if (scopedTarget && options.all) callback(null, addresses);
+        else callback(null, address.address, address.family);
+      },
       headers: { 'User-Agent': 'Mozilla/5.0 Noval/1.0', ...input.headers, 'Accept-Encoding': 'identity' },
     }, incoming => {
       const status = incoming.statusCode ?? 502;
@@ -122,6 +127,19 @@ export async function relaySource(input: RelayInput, signal: AbortSignal) {
     current = { ...current, url: next.toString(), ...(switchToGet ? { method: 'GET', body: undefined } : {}) };
   }
   throw new Error('书源重定向次数过多。');
+}
+
+// The homepage parser can read a user-selected public site. Every hop is scoped and DNS-pinned.
+export async function relayScopedSource(homepage: string, input: RelayInput, signal: AbortSignal) {
+  let current = input;
+  for (let redirects = 0; redirects < 5; redirects++) {
+    const response = await requestSource(current, signal, false, url => assertSiteTarget(homepage, url));
+    if (!response.location) return { ...response, url: current.url };
+    const target = assertSiteTarget(homepage, new URL(response.location, current.url).href);
+    const switchToGet = response.status === 303 || ([301, 302].includes(response.status) && current.method === 'POST');
+    current = { ...current, url: target.href, ...(switchToGet ? { method: 'GET', body: undefined } : {}) };
+  }
+  throw new Error('网站重定向次数过多。');
 }
 
 export async function handleSourceFetch(request: Request): Promise<Response> {

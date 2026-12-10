@@ -1,3 +1,4 @@
+import { assertSiteTarget } from './site-policy';
 import { SourceHttpError } from './request-policy';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
@@ -17,7 +18,8 @@ export function bookUrlFromId(id: string): URL {
   return url;
 }
 
-export async function fetchReadingPage(url: string, signal?: AbortSignal, timeoutMs = 20000): Promise<string> {
+export async function fetchReadingPage(url: string, signal?: AbortSignal, timeoutMs = 20000, siteOrigin?: string): Promise<string> {
+  if (siteOrigin) assertSiteTarget(siteOrigin, url);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal?.addEventListener('abort', cancel, { once: true });
@@ -25,9 +27,10 @@ export async function fetchReadingPage(url: string, signal?: AbortSignal, timeou
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; cancel(); }, timeoutMs);
   try {
-    const response = await fetchSearchResponse({ url, init: { method: 'GET', headers: {}, credentials: 'omit' } }, controller.signal);
+    const response = await fetchSearchResponse({ url, ...(siteOrigin ? { siteOrigin } : {}), init: { method: 'GET', headers: {}, credentials: 'omit' } }, controller.signal);
     if (!response.ok) throw new SourceHttpError(response.status, response.headers.get('retry-after'));
-    if (response.url && new URL(response.url).hostname !== new URL(url).hostname) throw new Error('书源跳转到了其他网站，请检查书源地址。');
+    if (siteOrigin && response.url) assertSiteTarget(siteOrigin, response.url);
+    if (!siteOrigin && response.url && new URL(response.url).hostname !== new URL(url).hostname) throw new Error('书源跳转到了其他网站，请检查书源地址。');
     if (Number(response.headers.get('content-length')) > 5 * 1024 * 1024) throw new Error('书源响应过大。');
     const html = await response.text();
     if (html.length > 5 * 1024 * 1024) throw new Error('书源响应过大。');

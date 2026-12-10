@@ -70,7 +70,7 @@ export function SourceEditor({ entry }: { entry?: RuleManagedSource }) {
         <View style={styles.contentHeading}><Text style={s.sectionTitle}>规则与其他配置</Text>{!entry && <SourceButton secondary onPress={loadExample} disabled={busy}>填入示例</SourceButton>}</View>
         <Text style={s.helper}>JSON 中保留搜索、详情、目录、正文规则和其他原始字段。名称、地址、分组、说明及启用状态由上方表单保存。</Text>
         <TextInput placeholderTextColor={theme.muted} style={[s.input, s.editor]} value={content} onChangeText={setContent} editable={!busy} multiline autoCapitalize="none" autoCorrect={false} textAlignVertical="top" accessibilityLabel="书源规则 JSON" />
-        <Text style={s.helper}>支持「阅读 / Legado」格式。规则字段包括 searchUrl、ruleSearch、ruleBookInfo、ruleToc、ruleContent；在线解析及脚本运行仍在接入中。</Text>
+        <Text style={s.helper}>支持「阅读 / Legado」格式。规则字段包括 searchUrl、ruleSearch、ruleBookInfo、ruleToc、ruleContent；也可在书源管理中输入首页地址解析并测试，特殊脚本需使用已支持的书源适配。</Text>
         {error ? <SourceMessage error>{error}</SourceMessage> : null}
         <View style={s.actions}>
           <SourceButton secondary onPress={() => router.dismissTo('/source')} disabled={busy}>取消</SourceButton>

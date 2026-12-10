@@ -1,4 +1,5 @@
-export type BrowserSource = 'linovelib' | 'biquting' | 'bg94' | 'washai';
+export const DESKTOP_SITE_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+export type BrowserSource = 'linovelib' | 'biquting' | 'bg94' | 'washai' | 'manhuahao';
 export type BrowserPageRequest = { source: BrowserSource; name: string; url: string; selector: string; purpose: string };
 export type BrowserPage = { url: string; html: string };
 
@@ -7,6 +8,7 @@ const hosts: Record<BrowserSource, string[]> = {
   biquting: ['m.biquting.org', 'www.biquting.org'],
   bg94: ['m.bg94.cc', 'www.bg94.cc'],
   washai: ['book.washai.net'],
+  manhuahao: ['www.manhuahao.com', 'manhuahao.com', 'm.manhuahao.com'],
 };
 export function browserSource(url: string): BrowserSource | undefined {
   try { const host = new URL(url).hostname; return (Object.keys(hosts) as BrowserSource[]).find(key => hosts[key].includes(host)); }
@@ -38,15 +40,44 @@ export function browserPagePresentation(page: BrowserSnapshot, elapsedMs: number
 }
 
 // Fixed app-owned DOM extraction, never evaluates source-supplied JavaScript.
-export function snapshotScript(selector: string) {
+export function snapshotScript(selector: string, source?: BrowserSource) {
   return `(() => {
-    const found = !!document.querySelector(${JSON.stringify(selector)});
+    let found = !!document.querySelector(${JSON.stringify(selector)});
     const text = document.body?.innerText.slice(0,3000)||'';
     const visible = node => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).display !== 'none';
     const input = Array.from(document.querySelectorAll('input[name*="captcha" i],input[id*="captcha" i],input[name*="verify" i],input[autocomplete="one-time-code"]')).some(visible);
     const frame = Array.from(document.querySelectorAll('iframe[src*="challenges.cloudflare.com"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],.cf-turnstile')).some(visible);
     const manual = input || (frame && /verify you are human|confirm you are human|验证您是真人|确认您是真人|请完成.*验证|请.*点击|我不是机器人/i.test(text));
     const challenge = manual || /Just a moment|Attention Required|验证码|搜索验证|人机验证/i.test(document.title);
-    return {url:location.href,title:document.title,found,text,manual,challenge,html:document.documentElement.outerHTML};
+    let html = document.documentElement.outerHTML;
+    if (${JSON.stringify(source === 'manhuahao')}) {
+      const data = window.params;
+      const urls = [];
+      if (data && !Array.isArray(data) && typeof data === 'object' && data.comic_status !== 'down' && Array.isArray(data.chapter_images)) {
+        const base = typeof data.images_domain === 'string' && data.images_domain || (Array.isArray(data.images_hosts) && typeof data.images_hosts[0] === 'string' && data.images_hosts[0]) || (typeof data.cdnurl === 'string' && data.cdnurl) || '';
+        const resolveImage = (entry, local) => {
+          if (typeof entry !== 'string' || !entry || entry.length > 8192) return '';
+          let path = entry;
+          if (!/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(path) && base) {
+            if (!local && data.images_base64) path = btoa(Array.from(new TextEncoder().encode(path), byte => String.fromCharCode(byte)).join(''));
+            path = base.replace(/\\/+$/, '') + '/' + path.replace(/^\\/+/, '');
+          }
+          try {
+            const url = new URL(path, location.href);
+            return ['https:','http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+          } catch { return ''; }
+        };
+        for (const [index, primary] of data.chapter_images.slice(0,300).entries()) {
+          const local = Array.isArray(data.chapter_local_images) ? data.chapter_local_images[index] : '';
+          const original = resolveImage(primary, false);
+          const fallback = resolveImage(local, true);
+          if (original || fallback) urls.push({original:original || fallback, fallback:original && fallback !== original ? fallback : ''});
+        }
+      }
+      found = urls.length > 0;
+      const escape = value => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+      html += '<div id="noval-site-images">' + urls.map(image => '<img data-original="' + escape(image.original) + '" data-fallback-src="' + escape(image.fallback) + '">').join('') + '</div>';
+    }
+    return {url:location.href,title:document.title,found,text,manual,challenge,html};
   })()`;
 }

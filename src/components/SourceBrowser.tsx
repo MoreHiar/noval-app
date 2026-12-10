@@ -11,9 +11,11 @@ import { BackgroundSourceBrowser } from './BackgroundSourceBrowser';
 export function SourceBrowser() {
   const task = useSyncExternalStore(subscribeBrowser, currentBrowserTask, () => null);
   const washai = useSyncExternalStore(subscribeBrowser, () => latestBrowserRequest('washai'), () => null);
+  const manhuahao = useSyncExternalStore(subscribeBrowser, () => latestBrowserRequest('manhuahao'), () => null);
   return <>
+    {manhuahao ? <BackgroundSourceBrowser session={manhuahao} task={task?.request.source === 'manhuahao' ? task : null} /> : null}
     {washai ? <BackgroundSourceBrowser session={washai} task={task?.request.source === 'washai' ? task : null} /> : null}
-    {task && task.request.source !== 'washai' ? <BrowserWindow key={task.id} task={task} /> : null}
+    {task && !['washai', 'manhuahao'].includes(task.request.source) ? <BrowserWindow key={task.id} task={task} /> : null}
   </>;
 }
 
@@ -23,7 +25,7 @@ function BrowserWindow({ task }: { task: BrowserTask }) {
   const [error, setError] = useState('');
   const browser = useRef<WebView<WebViewProps>>(null);
   const insets = useSafeAreaInsets();
-  const capture = `(() => { clearInterval(window.__novalCapture); const capture=() => { try { const page=${snapshotScript(task.request.selector)}; window.ReactNativeWebView.postMessage(JSON.stringify({...page,taskId:${task.id}})); }catch{} }; capture(); window.__novalCapture=setInterval(capture,900); window.addEventListener('pagehide',()=>clearInterval(window.__novalCapture),{once:true}); })();true;`;
+  const capture = `(() => { clearInterval(window.__novalCapture); const capture=() => { try { const page=${snapshotScript(task.request.selector, task.request.source)}; window.ReactNativeWebView.postMessage(JSON.stringify({...page,taskId:${task.id}})); }catch{} }; capture(); window.__novalCapture=setInterval(capture,900); window.addEventListener('pagehide',()=>clearInterval(window.__novalCapture),{once:true}); })();true;`;
   return <Modal visible animationType="slide" supportedOrientations={['portrait', 'landscape-left', 'landscape-right']} onRequestClose={() => task.fail(new Error('已取消网页验证。'))}>
     <View style={[styles.page, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={styles.header}><Text style={styles.title}>{task.request.name} · {task.request.purpose}</Text><Pressable accessibilityRole="button" onPress={() => task.fail(new Error('已取消网页验证。'))} style={styles.button}><Text style={{ color: theme.ink }}>取消</Text></Pressable></View>

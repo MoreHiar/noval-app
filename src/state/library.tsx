@@ -1,3 +1,4 @@
+import { verifiedSourceJson, type TestedSiteSource } from '../sources/site-analysis';
 import { AppState, Platform } from 'react-native';
 import { clearPrefetch } from '../offline/prefetch';
 import { offlineSource, withOfflineReading } from '../offline/reading';
@@ -22,6 +23,7 @@ type LibraryState = {
   retryLoad(): void;
   saveSource(document: RuleSourceDocument, enabled: boolean, existingId?: string): Promise<void>;
   importSources(input: string, replace: boolean): Promise<ImportResult>;
+  importAnalyzedSource(result: TestedSiteSource, replace: boolean): Promise<ImportResult>;
   moveSource(id: string, targetId: string): Promise<void>;
   getOnlineSource(id: string): SourceAdapter | undefined;
   removeSource(id: string): Promise<void>;
@@ -62,7 +64,9 @@ export function LibraryProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     let active = true;
+    console.log('initialData', initialData);
     loadLibrary(initialData).then(restored => {
+      console.log(restored, 'restored');
       if (!active) return;
       dataRef.current = restored;
       setData(restored);
@@ -70,6 +74,7 @@ export function LibraryProvider({ children }: PropsWithChildren) {
       setReady(true);
       setStorageError('');
     }).catch(() => {
+      console.log(active, 'active');
       if (active) setStorageError('无法读取本地书源与书架，请重试。原有数据未被覆盖。');
     });
     return () => { active = false; };
@@ -117,6 +122,13 @@ export function LibraryProvider({ children }: PropsWithChildren) {
       return update(current => {
         const { data: next, ...result } = mergeSources(current, incoming, replace);
         return { data: next, result };
+      });
+    },
+    importAnalyzedSource(result, replace) {
+      const incoming = parseSourceImport(verifiedSourceJson(result));
+      return update(current => {
+        const { data: next, ...summary } = mergeSources(current, incoming, replace);
+        return { data: next, result: summary };
       });
     },
     getOnlineSource: id => onlineSources.find(source => source.info.id === id),

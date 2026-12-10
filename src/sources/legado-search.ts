@@ -1,3 +1,4 @@
+import { assertSiteTarget, sourceSiteOrigin } from './site-policy';
 import JSON5 from 'json5';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
@@ -101,7 +102,10 @@ export function buildSearchRequest(document: RuleSourceDocument, keyword: string
   if (url.hostname === 'appi.kuwo.cn' && url.protocol === 'http:') url.protocol = 'https:';
   // Avoid the old host's POST → GET redirect, which discards the search keyword.
   if (isLegacySuduguSearch(url)) { url.hostname = 'www.sudugu.cc'; url.protocol = 'https:'; }
+  const siteOrigin = sourceSiteOrigin(document);
+  if (siteOrigin) assertSiteTarget(siteOrigin, url.href);
   return {
+    ...(siteOrigin ? { siteOrigin } : {}),
     url: url.toString(),
     init: { method, headers, credentials: 'omit' as const, ...(options.body !== undefined ? { body: interpolate(options.body) } : {}) },
   };
@@ -200,6 +204,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
         const contentType = response.headers.get('content-type') ?? '';
         const charset = contentType.match(/charset\s*=\s*["']?([^;\s"']+)/i)?.[1];
         if (charset && !/^utf-?8$/i.test(charset)) throw new Error('网站返回 ' + charset + ' 编码，尚未支持。');
+        if (document.novalParser && response.url) assertSiteTarget(document.bookSourceUrl, response.url);
         const html = await response.text();
         if (html.length > MAX_RESPONSE_SIZE) throw new Error('搜索响应超过 5 MB。');
         if (signal?.aborted) throw aborted();
@@ -211,7 +216,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
           const link = compiled.bookUrl(item);
           if (!title || !link) continue;
           let url: string;
-          try { url = httpUrl(link, response.url || request.url); }
+          try { url = httpUrl(link, response.url || request.url); if (document.novalParser) assertSiteTarget(document.bookSourceUrl, url); }
           catch { continue; }
           let coverUrl: string | undefined;
           const cover = compiled.coverUrl(item);
