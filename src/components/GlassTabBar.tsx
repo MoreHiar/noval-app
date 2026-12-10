@@ -1,4 +1,4 @@
-import { useAppTheme } from '../state/appearance';
+import { useAppTheme } from '@/state/appearance';
 import { BlurView } from 'expo-blur';
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Tabs } from 'expo-router';
