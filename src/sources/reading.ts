@@ -1,3 +1,4 @@
+import { SourceHttpError } from './request-policy';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
 import { textContent } from 'domutils';
@@ -25,7 +26,7 @@ export async function fetchReadingPage(url: string, signal?: AbortSignal, timeou
   const timer = setTimeout(() => { timedOut = true; cancel(); }, timeoutMs);
   try {
     const response = await fetchSearchResponse({ url, init: { method: 'GET', headers: {}, credentials: 'omit' } }, controller.signal);
-    if (!response.ok) throw new Error(`书源返回 HTTP ${response.status}，请稍后重试。`);
+    if (!response.ok) throw new SourceHttpError(response.status, response.headers.get('retry-after'));
     if (response.url && new URL(response.url).hostname !== new URL(url).hostname) throw new Error('书源跳转到了其他网站，请检查书源地址。');
     if (Number(response.headers.get('content-length')) > 5 * 1024 * 1024) throw new Error('书源响应过大。');
     const html = await response.text();

@@ -49,11 +49,19 @@ export function validateSourceTarget(input: string): URL {
   return url;
 }
 
+const assetHosts = new Set(['img.guazicdn.com', 'lf3-awef.bytetos.com', 'lf6-awef.bytetos.com']);
+export function validateAssetTarget(input: string): URL {
+  const url = new URL(input);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !assetHosts.has(url.hostname)) throw new Error('不支持此离线资源地址。');
+  return url;
+}
+
 type RelayInput = { url: string; method: string; headers: Record<string, string>; body?: string };
 
 // Resolve once, reject local addresses, then pin that address to the outgoing socket.
-async function requestSource(input: RelayInput, signal: AbortSignal) {
-  const url = validateSourceTarget(input.url);
+async function requestSource(input: RelayInput, signal: AbortSignal, asset = false) {
+  const url = asset ? validateAssetTarget(input.url) : validateSourceTarget(input.url);
+  const maxSize = asset ? 20 * 1024 * 1024 : MAX_SIZE;
   signal.throwIfAborted();
   let abortLookup: () => void = () => undefined;
   const cancelled = new Promise<never>((_resolve, reject) => {
@@ -64,7 +72,7 @@ async function requestSource(input: RelayInput, signal: AbortSignal) {
   signal.throwIfAborted();
   if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error('书源域名未解析到可访问的公网地址。');
   const address = addresses.find(item => item.family === 4) ?? addresses[0];
-  return new Promise<{ status: number; contentType: string; body: string; location?: string }>((resolve, reject) => {
+  return new Promise<{ status: number; contentType: string; body: string; location?: string; retryAfter?: string }>((resolve, reject) => {
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const outgoing = send(url, {
       method: input.method, signal, family: address.family,
@@ -78,8 +86,8 @@ async function requestSource(input: RelayInput, signal: AbortSignal) {
         resolve({ status, location, body: '', contentType: '' });
         return;
       }
-      if (Number(incoming.headers['content-length']) > MAX_SIZE) {
-        incoming.destroy(); reject(new Error('搜索响应超过 5 MB。')); return;
+      if (Number(incoming.headers['content-length']) > maxSize) {
+        incoming.destroy(); reject(new Error(asset ? '资源响应超过 20 MB。' : '搜索响应超过 5 MB。')); return;
       }
       const encoding = incoming.headers['content-encoding'];
       const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'br' ? createBrotliDecompress() : encoding === 'deflate' ? createInflate() : undefined;
@@ -89,12 +97,12 @@ async function requestSource(input: RelayInput, signal: AbortSignal) {
       let size = 0;
       stream.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > MAX_SIZE) {
-          incoming.destroy(); stream.destroy(); reject(new Error('搜索响应超过 5 MB。'));
+        if (size > maxSize) {
+          incoming.destroy(); stream.destroy(); reject(new Error(asset ? '资源响应超过 20 MB。' : '搜索响应超过 5 MB。'));
         } else chunks.push(chunk);
       });
       stream.on('error', reject);
-      stream.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString('utf8'), contentType: incoming.headers['content-type'] ?? '' }));
+      stream.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString(asset ? 'base64' : 'utf8'), contentType: incoming.headers['content-type'] ?? '', retryAfter: typeof incoming.headers['retry-after'] === 'string' ? incoming.headers['retry-after'] : undefined }));
     });
     outgoing.on('error', reject);
     outgoing.end(input.body);
@@ -154,4 +162,30 @@ export async function handleSourceFetch(request: Request): Promise<Response> {
     clearTimeout(timer);
     request.signal.removeEventListener('abort', cancel);
   }
+}
+
+// Same-origin binary relay for supported image/font CDNs that omit CORS headers.
+export async function handleOfflineAsset(request: Request): Promise<Response> {
+  const origin = request.headers.get('origin');
+  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') return Response.json({ error: '仅允许应用同源请求。' }, { status: 403 });
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  request.signal.addEventListener('abort', cancel, { once: true });
+  if (request.signal.aborted) cancel();
+  const timer = setTimeout(cancel, 40000);
+  try {
+    let url = new URL(request.url).searchParams.get('url') ?? '';
+    for (let redirects = 0; redirects < 5; redirects++) {
+      try { validateAssetTarget(url); }
+      catch { return Response.json({ error: '不支持此离线资源地址。' }, { status: 403 }); }
+      const result = await requestSource({ url, method: 'GET', headers: {} }, controller.signal, true);
+      if (result.location) { url = new URL(result.location, url).href; continue; }
+      if (result.status === 429) return Response.json({ error: '资源请求较频繁，请稍后重试。' }, { status: 429, headers: result.retryAfter ? { 'Retry-After': result.retryAfter } : {} });
+      if (result.status < 200 || result.status >= 300) return Response.json({ error: '离线资源下载失败。' }, { status: 502 });
+      if (!/^(image\/|font\/|application\/(?:octet-stream|font|x-font))/i.test(result.contentType)) return Response.json({ error: '离线资源格式无效。' }, { status: 415 });
+      return new Response(new Uint8Array(Buffer.from(result.body, 'base64')), { headers: { 'Content-Type': result.contentType, 'Cache-Control': 'no-store' } });
+    }
+    return Response.json({ error: '资源重定向次数过多。' }, { status: 502 });
+  } catch { return Response.json({ error: controller.signal.aborted ? '资源下载已取消或超时。' : '离线资源下载失败。' }, { status: 502 }); }
+  finally { clearTimeout(timer); request.signal.removeEventListener('abort', cancel); }
 }

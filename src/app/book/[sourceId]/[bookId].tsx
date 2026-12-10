@@ -1,3 +1,5 @@
+import { updateOfflineCatalog } from '../../../offline/repository';
+import { DownloadButton } from '../../../offline/DownloadButton';
 import { useAppTheme } from '../../../state/appearance';
 import { Link, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -19,8 +21,9 @@ function BookDetails({ sourceId, bookId }: { sourceId: string; bookId: string })
   const styles = useThemedStyles(createStyles);
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const { getSource, ready, storageError, retryLoad } = useLibrary();
+  const { getSource, getOnlineSource, ready, storageError, retryLoad } = useLibrary();
   const source = getSource(sourceId);
+  const onlineSource = getOnlineSource(sourceId);
   const [book, setBook] = useState<Book | null>(null);
   const [chapters, setChapters] = useState<ChapterMeta[]>([]);
   const [progress, setProgress] = useState<ReadingProgress | null>(null);
@@ -34,14 +37,16 @@ function BookDetails({ sourceId, bookId }: { sourceId: string; bookId: string })
     if (!source || !ready) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    source.getBook(bookId, signal).then(value => {
+    const loader = attempt > 0 ? onlineSource ?? source : source;
+    loader.getBook(bookId, signal).then(value => {
       if (!signal.aborted) { setBook(value); setBookError(value ? '' : '未找到书籍信息，请返回后重新搜索。'); }
     }).catch(cause => { if (!signal.aborted) setBookError(cause instanceof Error ? cause.message : '书籍加载失败，请重试。'); });
-    source.getChapters(bookId, signal).then(value => {
+    loader.getChapters(bookId, signal).then(async value => {
+      if (attempt > 0 && !signal.aborted) await updateOfflineCatalog(sourceId, bookId, value);
       if (!signal.aborted) { setChapters(value); setCatalogLoaded(true); setCatalogError(''); }
     }).catch(cause => { if (!signal.aborted) { setCatalogError(cause instanceof Error ? cause.message : '目录加载失败，请重试。'); setCatalogLoaded(true); } });
     return () => controller.abort();
-  }, [source, ready, bookId, attempt]);
+  }, [source, sourceId, onlineSource, ready, bookId, attempt]);
 
   useFocusEffect(useCallback(() => {
     if (!ready) return;
@@ -72,6 +77,7 @@ function BookDetails({ sourceId, bookId }: { sourceId: string; bookId: string })
       <View style={styles.actions}>
         {start ? <Link href={readerLink(start, resumeChapter ? progress!.offset : 0)} asChild><Pressable style={styles.readButton} accessibilityRole="button"><Text style={styles.readText}>{resumeChapter ? '继续阅读' : '开始阅读'}</Text><Text style={styles.readArrow}>↗</Text></Pressable></Link> : null}
         <ShelfButton book={book} detail />
+        <DownloadButton source={onlineSource ?? source} book={book} chapters={chapters} />
       </View>
       {resumeChapter ? <Text style={styles.progress}>上次读到 · {resumeChapter.title}</Text> : null}
       {progressError ? <Text accessibilityRole="alert" style={styles.error}>{progressError}</Text> : null}

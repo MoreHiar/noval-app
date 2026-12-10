@@ -61,6 +61,7 @@
     "test:dramas": "node --test tests/hongguo.cjs tests/drama-library.cjs",
     "test:sources": "node --test tests/management.cjs",
     "test:shelf": "node --test tests/shelf.cjs",
+    "test:offline": "node --test tests/offline.cjs tests/offline-assets.cjs tests/request-policy.cjs",
     "test:reading": "node --test tests/reading.cjs tests/browser.cjs tests/washai.cjs tests/bqg349.cjs"
   },
   "private": true

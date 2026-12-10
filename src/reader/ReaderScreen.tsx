@@ -1,3 +1,4 @@
+import { usePrefetch } from '../offline/usePrefetch';
 import { useAppTheme } from '../state/appearance';
 import { useThemedStyles, type AppTheme } from '../components/theme';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,8 +9,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Book, Chapter, ChapterMeta } from '../domain/books';
 import { useLibrary } from '../state/library';
 import { loadReadingProgress, saveReadingProgress } from '../storage/library';
-import { loadReaderFont } from './font';
-import { pageAtOffset, paginateMeasuredLines, paginateText, ReadingPage, readingText, swipeDirection, turnDestination } from './pagination';
+import { loadBundledReaderFont, loadReaderFont } from './font';
+import { pageAtOffset, paginateMeasuredLines, paginateParagraphLines, paginateText, ReadingPage, readingText, swipeDirection, turnDestination } from './pagination';
 import { ReaderControls } from './ReaderControls';
 import type { ReaderPreferences } from './preferences';
 import { useReaderPreferences } from './useReaderPreferences';
@@ -53,6 +54,7 @@ function ReaderSession({ params, preferences, retry }: { params: ReaderParams; p
   const source = getSource(sourceId);
   const [result, setResult] = useState<LoadedChapter | null>(null);
   const [error, setError] = useState('');
+  usePrefetch(source, bookId, result?.chapters ?? [], chapterId, preferences.ready ? preferences.preferences.prefetchChapters : 0);
 
   useEffect(() => {
     if (!source || !ready) return;
@@ -64,7 +66,10 @@ function ReaderSession({ params, preferences, retry }: { params: ReaderParams; p
       if (!chapter || !chapter.paragraphs.length) throw new Error('章节不存在或没有可阅读的正文。');
       const fontFamily = chapter.fontUrl ? await loadReaderFont(chapter.fontUrl) : undefined;
       const requested = offset !== undefined ? Number(offset) : progress?.chapterId === chapterId ? progress.offset : 0;
-      if (!signal.aborted) setResult({ book, chapter, chapters, fontFamily, offset: position === 'end' ? Number.MAX_SAFE_INTEGER : Number.isSafeInteger(requested) && requested >= 0 ? requested : 0 });
+      if (!signal.aborted) {
+        setResult({ book, chapter, chapters, fontFamily, offset: position === 'end' ? Number.MAX_SAFE_INTEGER : Number.isSafeInteger(requested) && requested >= 0 ? requested : 0 });
+        setError('');
+      }
     })().catch(cause => { if (!signal.aborted) setError(cause instanceof Error ? cause.message : '章节加载失败，请重试。'); });
     return () => controller.abort();
   }, [source, ready, sourceId, bookId, chapterId, offset, position]);
@@ -77,8 +82,17 @@ function ReaderSession({ params, preferences, retry }: { params: ReaderParams; p
 function ReadingCanvas({ data, sourceId, bookId, preferencesState }: { data: LoadedChapter; sourceId: string; bookId: string; preferencesState: PreferencesState }) {
   const { theme } = useAppTheme();
   const styles = useThemedStyles(createStyles);
-  const { book, chapter, chapters, fontFamily } = data;
+  const { book, chapter, chapters } = data;
   const { preferences, update, error: preferencesError } = preferencesState;
+  const [selectedFont, setSelectedFont] = useState<string | undefined>();
+  const [fontError, setFontError] = useState('');
+  const fontFamily = data.fontFamily ?? selectedFont;
+  useEffect(() => {
+    let active = true;
+    loadBundledReaderFont(preferences.font).then(family => { if (active) { setSelectedFont(family); setFontError(''); } })
+      .catch(() => { if (active) setFontError('字体加载失败，请重新选择。'); });
+    return () => { active = false; };
+  }, [preferences.font]);
   const { fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -95,15 +109,18 @@ function ReadingCanvas({ data, sourceId, bookId, preferencesState }: { data: Loa
   const touchOrigin = useRef({ x: 0, y: 0 });
   const text = useMemo(() => readingText(chapter.paragraphs), [chapter.paragraphs]);
   const lineHeight = Math.round(preferences.fontSize * preferences.lineSpacing);
-  const linesPerPage = Math.max(1, Math.floor((size.height - 4) / (lineHeight * fontScale)));
-  const measurementKey = `${size.width}/${size.height}/${fontScale}/${fontFamily ?? ''}/${preferences.fontSize}/${lineHeight}`;
-  const fallback = useMemo(() => paginateText(text, Math.floor(size.width / (preferences.fontSize * fontScale)), linesPerPage), [text, size.width, preferences.fontSize, fontScale, linesPerPage]);
+  const paragraphSpacing = preferences.paragraphSpacing * fontScale;
+  const paragraphs = useMemo(() => text.split('\n\n'), [text]);
+  const measurementKey = `${size.width}/${size.height}/${fontScale}/${fontFamily ?? ''}/${preferences.fontSize}/${lineHeight}/${paragraphSpacing}`;
+  const measurements = useRef<{ key: string; ends: Map<number, number[]> }>({ key: '', ends: new Map() });
+  const fallback = useMemo(() => paginateParagraphLines(text, paragraphs.map(paragraph => paginateText(paragraph, Math.floor(size.width / (preferences.fontSize * fontScale)), 1).map(line => line.end)), lineHeight * fontScale, paragraphSpacing, size.height - 4), [text, paragraphs, size.width, size.height, preferences.fontSize, fontScale, lineHeight, paragraphSpacing]);
   const pages = measured?.key === measurementKey ? measured.pages : fallback;
   const pageIndex = pageAtOffset(pages, offset);
   const page = pages[pageIndex];
   const chapterIndex = chapters.findIndex(item => item.id === chapter.id);
   const positioned = size.width > 0 && size.height > 0 && (Platform.OS === 'web' || measured?.key === measurementKey);
   const bodyTextStyle = [styles.bodyText, { fontFamily, fontSize: preferences.fontSize, lineHeight }];
+  const renderPage = (value: string) => value.replace(/\n\n$/, '').split('\n\n').map((part, index, all) => <Text key={index} selectable={false} style={[bodyTextStyle, { marginBottom: index < all.length - 1 ? paragraphSpacing : 0 }]}>{part}</Text>);
 
   useEffect(() => {
     let active = true;
@@ -192,14 +209,17 @@ function ReadingCanvas({ data, sourceId, bookId, preferencesState }: { data: Loa
         setSize(current => current.width === width && current.height === height ? current : { width, height });
       }} onTouchStart={event => { touchOrigin.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; }} {...gesture.panHandlers}>
         {positioned ? <View pointerEvents="none" style={styles.textLayers}>
-          {transition ? <Animated.View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.textLayer, outgoingStyle]}><Text style={bodyTextStyle}>{transition.text}</Text></Animated.View> : null}
-          <Animated.View style={[styles.textLayer, incomingStyle]}><Text selectable={false} style={bodyTextStyle}>{page.text}</Text></Animated.View>
+          {transition ? <Animated.View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.textLayer, outgoingStyle]}>{renderPage(transition.text)}</Animated.View> : null}
+          <Animated.View style={[styles.textLayer, incomingStyle]}>{renderPage(page.text)}</Animated.View>
         </View> : <ActivityIndicator color={theme.success} />}
         {Platform.OS !== 'web' && size.width > 0 && size.height > 0 && measured?.key !== measurementKey ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={styles.measure}>
-          <Text style={bodyTextStyle} onTextLayout={event => {
-            const computed = paginateMeasuredLines(text, event.nativeEvent.lines, linesPerPage) ?? fallback;
-            setMeasured({ key: measurementKey, pages: computed });
-          }}>{text}</Text>
+          {paragraphs.map((paragraph, index) => <Text key={index} style={bodyTextStyle} onTextLayout={event => {
+            if (measurements.current.key !== measurementKey) measurements.current = { key: measurementKey, ends: new Map() };
+            const lines = paginateMeasuredLines(paragraph, event.nativeEvent.lines, 1);
+            const ends = (lines ?? paginateText(paragraph, Math.floor(size.width / (preferences.fontSize * fontScale)), 1)).map(line => line.end);
+            measurements.current.ends.set(index, ends);
+            if (measurements.current.ends.size === paragraphs.length) setMeasured({ key: measurementKey, pages: paginateParagraphLines(text, paragraphs.map((_, position) => measurements.current.ends.get(position)!), lineHeight * fontScale, paragraphSpacing, size.height - 4) });
+          }}>{paragraph}</Text>)}
         </View> : null}
         <View style={styles.touchZones}>
           <Pressable style={styles.sideZone} onPress={() => turn(-1)} disabled={turning || !positioned} accessibilityRole="button" accessibilityLabel="上一页" />
@@ -209,8 +229,8 @@ function ReadingCanvas({ data, sourceId, bookId, preferencesState }: { data: Loa
       </View>
     </View>
     <View style={styles.footer} pointerEvents="none"><Text style={styles.footerText}>{turning ? '正在切换章节…' : chapterIndex >= 0 ? `第 ${chapterIndex + 1} / ${chapters.length} 章` : '左右滑动翻页'}</Text><Text style={styles.footerText}>{positioned ? `${pageIndex + 1} / ${pages.length}` : '正在分页'}</Text></View>
-    {progressError || preferencesError ? <Text accessibilityRole="alert" style={styles.error}>{progressError || preferencesError}</Text> : null}
-    <ReaderControls visible={controlsVisible} book={book} chapters={chapters} chapterId={chapter.id} pageLabel={`本章 ${pageIndex + 1} / ${pages.length} 页`} busy={turning || !positioned} preferences={preferences} error={progressError || preferencesError} onClose={() => setControlsVisible(false)} onBack={() => backToBook(sourceId, bookId)} onChapter={adjacent => { void goToChapter(adjacent); }} onPreferences={changePreferences} />
+    {progressError || preferencesError || fontError ? <Text accessibilityRole="alert" style={styles.error}>{progressError || preferencesError || fontError}</Text> : null}
+    <ReaderControls visible={controlsVisible} book={book} chapters={chapters} chapterId={chapter.id} pageLabel={`本章 ${pageIndex + 1} / ${pages.length} 页`} busy={turning || !positioned} preferences={preferences} error={progressError || preferencesError || fontError || (data.fontFamily && preferences.font !== 'system' ? '本章需要书源专用字体，当前章保留专用字体显示。' : '')} onClose={() => setControlsVisible(false)} onBack={() => backToBook(sourceId, bookId)} onChapter={adjacent => { void goToChapter(adjacent); }} onPreferences={changePreferences} />
   </View>;
 }
 
@@ -230,7 +250,7 @@ const createStyles = (theme: AppTheme) => StyleSheet.create({
   touchZones: { ...StyleSheet.absoluteFill, flexDirection: 'row' },
   sideZone: { flex: 1 },
   centerZone: { flex: 2 },
-  bodyText: { color: theme.readerInk, fontWeight: '400' },
+  bodyText: { color: theme.readerInk, fontWeight: '400', includeFontPadding: false },
   textLayers: { flex: 1 },
   textLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: theme.readerBackground },
   measure: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },

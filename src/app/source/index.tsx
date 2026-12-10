@@ -19,7 +19,7 @@ export default function SourcesScreen() {
   const styles = useThemedStyles(createStyles);
   const s = useSourceStyles();
   const { theme } = useAppTheme();
-  const { sourceDefinitions: allDefinitions, ready, storageError, retryLoad, setSourceEnabled, setAllSourcesEnabled, removeSource, removeSources, shelf } = useLibrary();
+  const { sourceDefinitions: allDefinitions, ready, storageError, retryLoad, moveSource, setSourceEnabled, setAllSourcesEnabled, removeSource, removeSources, shelf } = useLibrary();
   const sourceDefinitions = useMemo(() => allDefinitions.filter(isRuleSource), [allDefinitions]);
   const deletableCount = sourceDefinitions.length;
   const enabledCount = sourceDefinitions.filter(entry => entry.enabled).length;
@@ -95,7 +95,7 @@ export default function SourcesScreen() {
             <Text style={styles.eyebrow}>让好故事，有处可寻</Text>
             <View style={styles.headingRow}><Text style={styles.heading}>书源管理</Text><Pressable style={styles.moreButton} onPress={() => setMoreOpen(true)} disabled={!ready || busy || selecting} accessibilityRole="button" accessibilityLabel="更多书源操作"><Text style={styles.moreText}>···</Text></Pressable></View>
             <View style={styles.summary}>
-              <View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{enabledCount} <Text style={styles.summaryUnit}>个书源已启用</Text></Text><Text style={styles.summaryHint}>启用的书源会参与搜索</Text></View>
+              <View style={styles.summaryCopy}><Text style={styles.summaryTitle}>{enabledCount} <Text style={styles.summaryUnit}>个书源已启用</Text></Text><Text style={styles.summaryHint}>点击 ↑ ↓ 调整顺序，排序自动保存</Text></View>
               <TabBarIcon name="sources" color={theme.dark} size={26} />
             </View>
             <View style={styles.toolbar}>
@@ -123,7 +123,7 @@ export default function SourcesScreen() {
         }
         ListEmptyComponent={ready ? <View style={styles.empty}><Text style={styles.emptyTitle}>{sourceDefinitions.length ? '没有匹配的书源' : '添加第一个书源'}</Text><Text style={styles.emptyHint}>{sourceDefinitions.length ? '试试其他关键词或筛选条件。' : '从 JSON 地址、文件或粘贴内容导入。'}</Text></View> : !storageError ? <ActivityIndicator color={theme.dark} style={styles.loading} /> : undefined}
         ListFooterComponent={<Text style={styles.runtimeHint}>部分书源需要网站验证，或使用当前无法读取的规则。搜索失败时，可在搜索页查看各书源的具体原因。</Text>}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <View style={[styles.source, !item.enabled && styles.disabledSource]}>
             <View style={styles.sourceHeading}>
               {selecting ? <Pressable onPress={() => toggleSelection(definitionId(item))} accessibilityRole="checkbox" accessibilityState={{ checked: selectedSet.has(definitionId(item)) }} accessibilityLabel={`选择${item.document.bookSourceName}`} style={[styles.checkbox, selectedSet.has(definitionId(item)) && styles.checkedBox]}><Text style={styles.checkmark}>{selectedSet.has(definitionId(item)) ? '✓' : ''}</Text></Pressable> : <View style={styles.sourceBadge}><Text style={styles.sourceMonogram}>{item.document.bookSourceName.slice(0, 1)}</Text></View>}
@@ -133,6 +133,8 @@ export default function SourcesScreen() {
             {item.document.bookSourceComment ? <Text style={styles.description} numberOfLines={2}>{item.document.bookSourceComment}</Text> : null}
             <View style={styles.metadata}><Text style={styles.kind}>{sourceTypeName(item.document)}书源</Text><Text style={styles.metaText}>{item.document.bookSourceGroup || '未分组'}</Text><Text style={styles.metaText}>{item.document.enabledExplore ? '含发现规则' : '无发现入口'}</Text><Text style={[styles.status, !item.enabled && styles.inactiveStatus]}>{item.enabled ? '已启用' : '已停用'}</Text></View>
             {selecting ? <Pressable style={styles.selectRow} onPress={() => toggleSelection(definitionId(item))} accessibilityRole="checkbox" accessibilityState={{ checked: selectedSet.has(definitionId(item)) }} accessibilityLabel={`${selectedSet.has(definitionId(item)) ? '取消选择' : '选择'}${item.document.bookSourceName}`}><Text style={styles.rowButtonText}>{selectedSet.has(definitionId(item)) ? '已选择' : '选择此书源'}</Text></Pressable> : <View style={styles.sourceActions}>
+              <Pressable style={styles.rowButton} onPress={() => perform(() => moveSource(definitionId(item), definitionId(visible[index - 1])))} disabled={busy || index === 0} accessibilityRole="button" accessibilityLabel={`上移${item.document.bookSourceName}`}><Text style={[styles.rowButtonText, index === 0 && { opacity: 0.3 }]}>↑</Text></Pressable>
+              <Pressable style={styles.rowButton} onPress={() => perform(() => moveSource(definitionId(item), definitionId(visible[index + 1])))} disabled={busy || index === visible.length - 1} accessibilityRole="button" accessibilityLabel={`下移${item.document.bookSourceName}`}><Text style={[styles.rowButtonText, index === visible.length - 1 && { opacity: 0.3 }]}>↓</Text></Pressable>
               <Pressable style={styles.rowButton} onPress={() => { setMessage(''); setError(''); router.push({ pathname: '/source/edit', params: { id: definitionId(item) } }); }} disabled={busy} accessibilityRole="button" accessibilityLabel={`编辑${item.document.bookSourceName}`}><Text style={styles.rowButtonText}>编辑</Text></Pressable>
               <View style={styles.actionDivider} />
               <Pressable style={styles.rowButton} onPress={() => exportItems([item], true)} disabled={busy} accessibilityRole="button" accessibilityLabel={`导出${item.document.bookSourceName}`}><Text style={styles.rowButtonText}>导出</Text></Pressable>

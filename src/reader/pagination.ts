@@ -65,3 +65,26 @@ export function swipeDirection(dx: number, dy: number, velocityX: number, width:
   if (Math.abs(dx) <= Math.abs(dy) * 1.4 || (Math.abs(dx) < Math.max(40, width * 0.12) && !(Math.abs(dx) > 18 && Math.abs(velocityX) > 0.45))) return null;
   return dx < 0 ? 1 : -1;
 }
+
+// Paragraph boundaries remain in the character offsets, so typography never changes saved anchors.
+export function paginateParagraphLines(text: string, lineEnds: number[][], lineHeight: number, paragraphSpacing: number, viewportHeight: number): ReadingPage[] {
+  const paragraphs = text.split('\n\n');
+  const pages: ReadingPage[] = [];
+  let base = 0, start = 0, end = 0, used = 0;
+  const height = Math.max(lineHeight, viewportHeight);
+  paragraphs.forEach((paragraph, index) => {
+    const ends = lineEnds[index]?.length ? lineEnds[index] : [paragraph.length];
+    ends.forEach((localEnd, line) => {
+      const gap = line === 0 && used > 0 ? paragraphSpacing : 0;
+      if (used > 0 && used + gap + lineHeight > height) {
+        pages.push({ start, end, text: text.slice(start, end) });
+        start = end; used = 0;
+      } else used += gap;
+      used += lineHeight;
+      end = base + localEnd + (line === ends.length - 1 && index < paragraphs.length - 1 ? 2 : 0);
+    });
+    base += paragraph.length + 2;
+  });
+  if (end > start || !pages.length) pages.push({ start, end, text: text.slice(start, end) });
+  return pages;
+}

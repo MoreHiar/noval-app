@@ -154,7 +154,7 @@ test('reader preferences recover invalid stored values and typography changes re
   const { parseReaderPreferences, DEFAULT_READER_PREFERENCES } = require('../src/reader/preferences.ts');
   assert.deepEqual(parseReaderPreferences(null), DEFAULT_READER_PREFERENCES);
   assert.deepEqual(parseReaderPreferences({ fontSize: NaN, lineSpacing: 'wide', animation: 'unknown' }), DEFAULT_READER_PREFERENCES);
-  assert.deepEqual(parseReaderPreferences({ fontSize: 100, lineSpacing: 2.3, animation: 'none' }), { fontSize: 30, lineSpacing: 2.3, animation: 'none' });
+  assert.deepEqual(parseReaderPreferences({ fontSize: 100, lineSpacing: 2.3, animation: 'none' }), { ...DEFAULT_READER_PREFERENCES, fontSize: 30, lineSpacing: 2.3, animation: 'none' });
   assert.equal(parseReaderPreferences({ fontSize: -2 }).fontSize, 14);
   const text = readingText(['这是一段用于验证调整字号和行间距后阅读位置的正文。'.repeat(100)]);
   const original = paginateText(text, 19, 20);
@@ -165,4 +165,39 @@ test('reader preferences recover invalid stored values and typography changes re
     assert.ok(resumed.start <= anchor && resumed.end > anchor);
     assert.equal(adjusted.map(page => page.text).join(''), text);
   }
+});
+
+test('custom line height, paragraph gap and fonts survive parsing and invalid values are bounded', () => {
+  const { parseReaderPreferences } = require('../src/reader/preferences.ts');
+  const preferences = parseReaderPreferences({ lineSpacing: 1.73, paragraphSpacing: 27, prefetchChapters: 8, font: 'ZhouZi' });
+  assert.equal(preferences.lineSpacing, 1.73);
+  assert.equal(preferences.paragraphSpacing, 27);
+  assert.equal(preferences.prefetchChapters, 8);
+  assert.equal(preferences.font, 'ZhouZi');
+  const bounded = parseReaderPreferences({ lineSpacing: -5, paragraphSpacing: 999, prefetchChapters: Infinity, font: 'remote-font' });
+  assert.equal(bounded.lineSpacing, 1);
+  assert.equal(bounded.paragraphSpacing, 80);
+  assert.equal(bounded.prefetchChapters, 3);
+  assert.equal(bounded.font, 'system');
+});
+
+test('independent paragraph gaps change pagination without losing text or moving character anchors', () => {
+  const { paginateParagraphLines } = require('../src/reader/pagination.ts');
+  const paragraphs = ['甲乙丙丁戊己庚辛', '下一段😀文字', '第三段'.repeat(10)];
+  const text = readingText(paragraphs);
+  const lineEnds = text.split('\n\n').map(paragraph => paginateText(paragraph, 5, 1).map(line => line.end));
+  for (const height of [25, 60, 100, 250]) for (const gap of [0, 1, 19, 45, 80]) {
+    const pages = paginateParagraphLines(text, lineEnds, 25, gap, height);
+    assert.equal(pages.map(page => page.text).join(''), text);
+    pages.forEach((page, index) => {
+      assert.ok(page.end > page.start);
+      assert.equal(pageAtOffset(pages, page.start), index);
+      if (index > 0) assert.equal(page.start, pages[index - 1].end);
+      assert.equal(/^[\udc00-\udfff]/.test(page.text), false);
+    });
+  }
+  const small = paginateParagraphLines('甲\n\n乙', [[1], [1]], 20, 0, 50);
+  const large = paginateParagraphLines('甲\n\n乙', [[1], [1]], 20, 25, 50);
+  assert.equal(small.length, 1);
+  assert.equal(large.length, 2);
 });

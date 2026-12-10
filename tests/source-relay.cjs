@@ -97,3 +97,53 @@ test('web service errors and missing server deployment are reported accurately',
   fetch.mock.mockImplementation(async () => new Response('<html>SPA fallback</html>', { headers: { 'Content-Type': 'text/html' } }));
   await assert.rejects(fetchSearchResponse(request, new AbortController().signal), /服务端/);
 });
+
+test('offline binary relay preserves image bytes and only accepts its supported CDN hosts', async t => {
+  const { handleOfflineAsset, validateAssetTarget } = require('../src/server/source-fetch.ts');
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const dns = require('node:dns/promises');
+  const https = require('node:https');
+  for (const url of ['http://img.guazicdn.com/a.png', 'https://img.guazicdn.com.evil.test/a.png', 'https://127.0.0.1/a.png', 'https://user:pass@img.guazicdn.com/a.png', 'https://img.guazicdn.com:1234/a.png']) assert.throws(() => validateAssetTarget(url));
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  const bytes = Buffer.from([137, 80, 78, 71, 0, 255, 128, 13, 10]);
+  t.mock.method(https, 'request', (_url, _options, callback) => {
+    const outgoing = new EventEmitter();
+    outgoing.end = () => {
+      const incoming = new PassThrough(); incoming.statusCode = 200; incoming.headers = { 'content-type': 'image/png' };
+      callback(incoming); incoming.end(bytes);
+    };
+    return outgoing;
+  });
+  const request = url => new Request(`http://localhost/api/offline-asset?url=${encodeURIComponent(url)}`);
+  const response = await handleOfflineAsset(request('https://img.guazicdn.com/a.png'));
+  assert.equal(response.status, 200);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  assert.equal((await handleOfflineAsset(request('https://foreign.example/a.png'))).status, 403);
+  assert.equal((await handleOfflineAsset(new Request('http://localhost/api/offline-asset?url=x', { headers: { Origin: 'https://foreign.example' } }))).status, 403);
+  assert.equal(https.request.mock.callCount(), 1);
+});
+
+test('web source transport preserves upstream rate-limit status and Retry-After', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ url: 'https://limited.example/chapter/1', status: 429, body: 'slow down', contentType: 'text/plain', retryAfter: '90' }));
+  const response = await fetchSearchResponse({ url: 'https://limited.example/chapter/1', init: { method: 'GET', headers: {}, credentials: 'omit' } }, new AbortController().signal);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '90');
+});
+
+test('binary relay exposes a CDN 429 and its delay so downloads can back off', async t => {
+  const { handleOfflineAsset } = require('../src/server/source-fetch.ts');
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const dns = require('node:dns/promises');
+  const https = require('node:https');
+  t.mock.method(dns, 'lookup', async () => [{ address: '8.8.8.8', family: 4 }]);
+  t.mock.method(https, 'request', (_url, _options, callback) => {
+    const outgoing = new EventEmitter();
+    outgoing.end = () => { const incoming = new PassThrough(); incoming.statusCode = 429; incoming.headers = { 'content-type': 'text/plain', 'retry-after': '120' }; callback(incoming); incoming.end('slow down'); };
+    return outgoing;
+  });
+  const response = await handleOfflineAsset(new Request('http://localhost/api/offline-asset?url=' + encodeURIComponent('https://img.guazicdn.com/page.png')));
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get('retry-after'), '120');
+});

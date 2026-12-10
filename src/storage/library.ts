@@ -1,3 +1,4 @@
+import { getDownload, loadOfflineProgress, saveOfflineProgress } from '../offline/repository';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openDatabaseAsync } from 'expo-sqlite';
 import type { LibraryData } from '../sources/management';
@@ -29,9 +30,11 @@ export async function loadShelfBook(sourceId: string, bookId: string): Promise<B
 }
 
 export async function loadReadingProgress(sourceId: string, bookId: string): Promise<ReadingProgress | null> {
-  return (await getRepository()).getProgress(sourceId, bookId);
+  const [online, offline] = await Promise.all([(await getRepository()).getProgress(sourceId, bookId), loadOfflineProgress(sourceId, bookId)]);
+  return offline && (!online || offline.updatedAt >= online.updatedAt) ? offline : online;
 }
 
 export async function saveReadingProgress(progress: ReadingProgress): Promise<void> {
-  await (await getRepository()).saveProgress(progress);
+  if (await getDownload(progress.sourceId, progress.bookId)) await saveOfflineProgress(progress);
+  else await (await getRepository()).saveProgress(progress);
 }
