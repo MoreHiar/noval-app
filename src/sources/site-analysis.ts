@@ -1,6 +1,6 @@
 import type { Book, RuleSourceDocument } from '../domain/books';
 import { buildSearchRequest, createLegadoSearchAdapter } from './legado-search';
-import { createRuleReader, idFromUrl } from './rule-reader';
+import { createRuleReader, idFromUrl, imageUrlsFromRule } from './rule-reader';
 import { normalizeSiteHomepage, assertSiteTarget } from './site-policy';
 import { fetchSearchResponse, type SearchRequest } from './search-transport';
 import { beginBackgroundRequests, rateLimitInfo, SourceHttpError } from './request-policy';
@@ -17,14 +17,15 @@ export function verifiedSourceJson(result: TestedSiteSource, input?: string, med
 }
 
 async function fetchPage(request: SearchRequest, homepage: string, signal: AbortSignal): Promise<{ html: string; url: string }> {
-  assertSiteTarget(homepage, request.url);
+  const target = assertSiteTarget(homepage, request.url);
+  if (target.hostname.endsWith('manhuahao.com') && /\.html$/i.test(target.pathname)) target.searchParams.set('__noval_ts', String(Date.now()));
   const controller = new AbortController();
   const cancel = () => controller.abort();
   signal.addEventListener('abort', cancel, { once: true });
   if (signal.aborted) cancel();
   const timer = setTimeout(cancel, 25000);
   try {
-    const response = await fetchSearchResponse({ ...request, siteOrigin: new URL(homepage).origin }, controller.signal);
+    const response = await fetchSearchResponse({ ...request, url: target.href, siteOrigin: new URL(homepage).origin }, controller.signal);
     if (!response.ok) throw new SourceHttpError(response.status, response.headers.get('retry-after'));
     const url = assertSiteTarget(homepage, response.url || request.url).href;
     if (Number(response.headers.get('content-length')) > 5 * 1024 * 1024) throw new Error('网页超过 5 MB，无法自动解析。');
@@ -70,16 +71,37 @@ export async function analyzeSiteSource(input: string, requestedMedia: SiteMedia
     const inferred = await step('rules', async () => {
       const listing = inferListing(home.html, homepage);
       const search = inferSearch(home.html, homepage);
-      const sample = listing.samples[0];
-      const detail = await fetchPage(getRequest(sample.url), homepage, signal);
-      const details = inferDetails(detail.html);
-      let catalogHtml = detail.html;
-      let catalog = inferCatalog(catalogHtml, homepage, detail.url);
-      if (!catalog) { const separate = inferCatalogLink(detail.html, detail.url); details.tocUrl = separate.rule; const page = await fetchPage(getRequest(separate.url), homepage, signal); catalogHtml = page.html; catalog = inferCatalog(catalogHtml, homepage, detail.url); }
-      if (!catalog) throw new Error('未找到有效章节目录，无法生成可用规则。');
-      const chapterUrl = firstCatalogUrl(catalogHtml, catalog, homepage);
-      const chapter = await fetchPage(getRequest(chapterUrl), homepage, signal);
-      const content = inferContent(chapter.html, homepage, inferMedia(home.html, requestedMedia));
+      const tryMultipleSamples = new URL(homepage).hostname.endsWith('manhuahao.com');
+      const candidates = listing.samples.slice(0, tryMultipleSamples ? 15 : 1);
+      let selected: { sample: (typeof listing.samples)[number]; details: Record<string, string>; catalog: Record<string, unknown>; content: ReturnType<typeof inferContent> } | undefined;
+      let lastError: unknown;
+      for (const sample of candidates) {
+        try {
+          const detail = await fetchPage(getRequest(sample.url), homepage, signal);
+          const details = inferDetails(detail.html);
+          let catalogHtml = detail.html;
+          let catalog = inferCatalog(catalogHtml, homepage, detail.url);
+          if (!catalog) { const separate = inferCatalogLink(detail.html, detail.url); details.tocUrl = separate.rule; const page = await fetchPage(getRequest(separate.url), homepage, signal); catalogHtml = page.html; catalog = inferCatalog(catalogHtml, homepage, detail.url); }
+          if (!catalog) throw new Error('未找到有效章节目录。');
+          const chapterUrl = firstCatalogUrl(catalogHtml, catalog, homepage);
+          const chapter = await fetchPage(getRequest(chapterUrl), homepage, signal);
+          const content = inferContent(chapter.html, homepage, inferMedia(home.html, requestedMedia));
+          if (content.media === 'manga' && tryMultipleSamples) {
+            const images = imageUrlsFromRule(chapter.html, content.rule, chapter.url);
+            if (!images.length) throw new Error('测试章节没有漫画图片。');
+            let readable = false;
+            for (const image of images.slice(0, 2)) {
+              try { await testSiteImage(image, signal); readable = true; break; }
+              catch (error) { if (signal.aborted) throw error; lastError = error; }
+            }
+            if (!readable) continue;
+          }
+          selected = { sample, details, catalog, content };
+          break;
+        } catch (error) { if (signal.aborted) throw error; lastError = error; }
+      }
+      if (!selected) throw lastError instanceof Error ? lastError : new Error('没有找到同时具备目录和可读取正文的作品。');
+      const { sample, details, catalog, content } = selected;
       const document = sourceFromInference(homepage, inferSiteName(home.html, homepage), listing.rules, search.url, details, catalog, content);
       const discover = await createLegadoSearchAdapter(document).discover?.(signal);
       if (!discover?.some(book => sameBook(book.id, idFromUrl(sample.url)))) throw new Error('生成的首页规则未能通过作品列表测试。');
@@ -119,12 +141,17 @@ export async function analyzeSiteSource(input: string, requestedMedia: SiteMedia
       const chapter = await reader.getChapter(bookId, chapters[0].id, signal);
       if (document.bookSourceType === 2) {
         if (!chapter?.imageUrls?.length) throw new Error('测试章节没有漫画图片。');
-        try { await testSiteImage(chapter.imageUrls[0], signal); }
-        catch (error) {
-          if (signal.aborted || !chapter.imageFallbackUrls?.[0]) throw error;
-          await testSiteImage(chapter.imageFallbackUrls[0], signal);
+        let imageReady = false;
+        let lastError: unknown;
+        for (const image of chapter.imageUrls.slice(0, 8)) {
+          for (const candidate of [image, chapter.imageFallbackUrls?.[chapter.imageUrls.indexOf(image)]].filter((value): value is string => !!value)) {
+            try { await testSiteImage(candidate, signal); imageReady = true; break; }
+            catch (error) { if (signal.aborted) throw error; lastError = error; }
+          }
+          if (imageReady) break;
         }
-        return { value: chapter.imageUrls.length, detail: `提取 ${chapter.imageUrls.length} 张图片，首张图片可正常显示` };
+        if (!imageReady) throw lastError instanceof Error ? lastError : new Error('漫画图片加载失败。');
+        return { value: chapter.imageUrls.length, detail: `提取 ${chapter.imageUrls.length} 张图片，抽样图片可正常显示` };
       }
       const count = chapter?.paragraphs.join('').length ?? 0;
       if (count < 40) throw new Error('小说正文过短或为空，无法通过阅读测试。');

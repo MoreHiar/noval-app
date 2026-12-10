@@ -6,6 +6,7 @@ import { compileFieldRule, compileListRule } from './legado-rules';
 import { assertSiteTarget } from './site-policy';
 import { imageUrlsFromRule } from './rule-reader';
 import { paragraphsFromHtml } from './reading';
+import { manhuahaoImages } from './manga-pages';
 
 export type SiteMedia = 'auto' | 'novel' | 'manga';
 type Node = ReturnType<ReturnType<typeof compileListRule>>[number];
@@ -107,9 +108,12 @@ export function firstCatalogUrl(html: string, rules: Record<string, unknown>, ho
   if (!first) throw new Error('目录中没有可测试的章节。');
   return assertSiteTarget(homepage, field(first, String(rules.chapterUrl))).href;
 }
-export function inferContent(html: string, homepage: string, requested: SiteMedia): { media: 'novel' | 'manga'; rule: string; browser?: 'manhuahao' } {
+export function inferContent(html: string, homepage: string, requested: SiteMedia): { media: 'novel' | 'manga'; rule: string } {
   const host = new URL(homepage).hostname;
-  if (requested !== 'novel' && ['www.manhuahao.com', 'manhuahao.com', 'm.manhuahao.com'].includes(host) && /id=["']chapter-images["']/.test(html) && /CMS\.chapter\.init/.test(html)) return { media: 'manga', rule: '#noval-site-images img', browser: 'manhuahao' };
+  if (requested !== 'novel' && ['www.manhuahao.com', 'manhuahao.com', 'm.manhuahao.com'].includes(host) && /id=["']chapter-images["']/.test(html) && /CMS\.chapter\.init/.test(html)) {
+    if (!manhuahaoImages(html, homepage)) throw new Error('漫画号页面没有图片数据，请确认该话可公开阅读。');
+    return { media: 'manga', rule: '#noval-site-images img' };
+  }
   if (requested !== 'novel') for (const selector of ['#chapter-images img', '.chapter-images img', '.reading-content img', '#comic img', '.comic-content img', '.comicpage img', '#manga img', '#content img', '.chapter-content img', '.read-content img']) {
     if (imageUrlsFromRule(html, selector, homepage).length) return { media: 'manga', rule: selector };
   }
@@ -123,5 +127,5 @@ export function inferContent(html: string, homepage: string, requested: SiteMedi
   throw new Error(requested === 'manga' ? '没有提取到漫画图片，可能需要尚未支持的网页脚本或图片接口。' : '没有识别到可阅读的正文，无法通过正文测试。');
 }
 export function sourceFromInference(homepage: string, name: string, listing: Record<string, string>, search: string, details: Record<string, string>, catalog: Record<string, unknown>, content: ReturnType<typeof inferContent>): RuleSourceDocument {
-  return { bookSourceName: name, bookSourceUrl: new URL(homepage).origin, bookSourceType: content.media === 'manga' ? 2 : 0, bookSourceGroup: '首页解析', bookSourceComment: '由 Noval 从网站首页解析，经搜索、详情、目录与阅读测试后导入。', enabled: true, header: JSON.stringify({ Referer: homepage }), enabledExplore: true, exploreUrl: new URL(homepage).origin + '/', ruleExplore: listing, searchUrl: search, ruleSearch: listing, ruleBookInfo: details, ruleToc: catalog, ruleContent: { content: content.rule }, novalParser: { version: 1, ...(content.browser ? { browser: content.browser } : {}) } };
+  return { bookSourceName: name, bookSourceUrl: new URL(homepage).origin, bookSourceType: content.media === 'manga' ? 2 : 0, bookSourceGroup: '首页解析', bookSourceComment: '由 Noval 从网站首页解析，经搜索、详情、目录与阅读测试后导入。', enabled: true, header: JSON.stringify({ Referer: homepage }), enabledExplore: true, exploreUrl: new URL(homepage).origin + '/', ruleExplore: listing, searchUrl: search, ruleSearch: listing, ruleBookInfo: details, ruleToc: catalog, ruleContent: { content: content.rule }, novalParser: { version: 1 } };
 }

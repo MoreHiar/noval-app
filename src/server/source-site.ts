@@ -20,7 +20,7 @@ export async function handleSourceSite(request: Request): Promise<Response> {
     try { homepage = normalizeSiteHomepage(input.siteOrigin); assertSiteTarget(homepage, input.url); }
     catch (error) { return json({ error: error instanceof Error ? error.message : '网站地址无效。' }, 403); }
     if (input.method === 'POST' && (!/\/(?:search|sousuo|so|s)(?:[/.]|$)/i.test(new URL(input.url).pathname) || typeof input.body !== 'string' || input.body.length > 4096)) return json({ error: '网站解析仅支持读取页面与提交站内搜索。' }, 400);
-    const result = await relayScopedSource(homepage, { url: input.url, method: input.method, headers: { Referer: homepage, ...(input.method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, ...(input.method === 'POST' ? { body: input.body } : {}) }, controller.signal);
+    const result = await relayScopedSource(homepage, { url: input.url, method: input.method, headers: { Referer: homepage, 'Cache-Control': 'no-cache', Pragma: 'no-cache', ...(input.method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) }, ...(input.method === 'POST' ? { body: input.body } : {}) }, controller.signal);
     if (result.status < 400 && !/^(?:text\/html|application\/(?:xhtml\+xml|json))/i.test(result.contentType)) return json({ error: '此地址没有返回可解析的网页。' }, 415);
     return json(result);
   } catch (error) {

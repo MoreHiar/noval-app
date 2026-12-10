@@ -17,7 +17,7 @@ const sourceHosts = new Set([
   'm.qidian.com', 'www.yuyouku.com',
   'v1.gyks.cf',
   'www.jgwxs.com', 'book.washai.net',
-  'www.bqg349.xyz', 'www.guazimanhua.com',
+  'www.bqg349.xyz', 'www.bqg693.cc', 'www.guazimanhua.com',
   // Exact public sites in the user-selected Yiove default collection.
   'm.cuoceng.org', 'm.jhssd.com', 'm.libahao.com', 'm.powenwu16.com', 'www.20xs.org',
   'www.38xs.com', 'www.biquge7.top', 'www.biquges123.com', 'www.biqusa.com', 'www.kanshuw.com',
@@ -50,7 +50,7 @@ export function validateSourceTarget(input: string): URL {
   return url;
 }
 
-const assetHosts = new Set(['img.guazicdn.com', 'img.manhuahao.com', 's3-sign.gimg.top', 'lf3-awef.bytetos.com', 'lf6-awef.bytetos.com']);
+const assetHosts = new Set(['img.guazicdn.com', 'img.manhuahao.com', 'www.manhuahao.com', 'm.manhuahao.com', 's3-sign.gimg.top', 'img.dongmanhi.com', 'images.manmanapp.com', 'images.tmanga.com', 'lf3-awef.bytetos.com', 'lf6-awef.bytetos.com', ...Array.from({ length: 9 }, (_, index) => `p${index + 1}-zhuxiaobang-sign.shimolife.com`)]);
 export function validateAssetTarget(input: string): URL {
   const url = new URL(input);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !assetHosts.has(url.hostname)) throw new Error('不支持此离线资源地址。');
@@ -193,10 +193,19 @@ export async function handleOfflineAsset(request: Request): Promise<Response> {
   const timer = setTimeout(cancel, 40000);
   try {
     let url = new URL(request.url).searchParams.get('url') ?? '';
+    let referer: string | undefined;
     for (let redirects = 0; redirects < 5; redirects++) {
+      const requested = new URL(url);
+      referer = requested.searchParams.get('__noval_referrer') ?? referer;
+      requested.searchParams.delete('__noval_referrer');
+      url = requested.href;
+      if (referer) {
+        const page = new URL(referer);
+        if (page.origin !== 'https://www.manhuahao.com' || !/^\/[^/].*\.html$/.test(page.pathname)) return Response.json({ error: '漫画图片来源页面无效。' }, { status: 403 });
+      }
       try { validateAssetTarget(url); }
       catch { return Response.json({ error: '不支持此离线资源地址。' }, { status: 403 }); }
-      const result = await requestSource({ url, method: 'GET', headers: {} }, controller.signal, true);
+      const result = await requestSource({ url, method: 'GET', headers: referer ? { Referer: referer } : {} }, controller.signal, true);
       if (result.location) { url = new URL(result.location, url).href; continue; }
       if (result.status === 429) return Response.json({ error: '资源请求较频繁，请稍后重试。' }, { status: 429, headers: result.retryAfter ? { 'Retry-After': result.retryAfter } : {} });
       if (result.status < 200 || result.status >= 300) return Response.json({ error: '离线资源下载失败。' }, { status: 502 });

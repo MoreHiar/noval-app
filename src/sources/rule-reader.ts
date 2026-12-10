@@ -1,11 +1,11 @@
 import { sourceSiteOrigin } from './site-policy';
-import { loadBrowserPage } from './browser-session';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
 import type { Book, Chapter, ChapterMeta, RuleSourceDocument } from '../domain/books';
 import { compileFieldRule, compileListRule, UnsupportedSearchRule } from './legado-rules';
 import { ruleSourceId } from './legado';
 import { bookUrlFromId, fetchReadingPage, paragraphsFromHtml } from './reading';
+import { manhuahaoImages } from './manga-pages';
 
 function ruleObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -26,8 +26,10 @@ function root(body: string) {
 }
 
 export function imageUrlsFromRule(body: string, expression: string, baseUrl: string): string[] {
+  const payload = manhuahaoImages(body, baseUrl);
+  if (payload) return [...new Set(payload)];
   const direct = !expression.includes('@') && !expression.startsWith('$') ? compileListRule(expression)(body)
-    .map(node => compileFieldRule('@data-original')(node) || compileFieldRule('@data-src')(node) || compileFieldRule('@src')(node)).filter(Boolean) : [];
+    .map(node => compileFieldRule('@data-original')(node) || compileFieldRule('@data-src')(node) || compileFieldRule('@data-lazy-src')(node) || compileFieldRule('@src')(node)).filter(Boolean) : [];
   const node = root(body);
   if (!node) return [];
   const value = compileFieldRule(expression)(node);
@@ -36,7 +38,7 @@ export function imageUrlsFromRule(body: string, expression: string, baseUrl: str
     for (const image of selectAll('img,source', parseDocument(value))) {
       if ('attribs' in image) {
         const attrs = image.attribs as Record<string, string>;
-        candidates.push(attrs['data-original'] || attrs['data-src'] || attrs.src || attrs.srcset?.split(',')[0]?.trim().split(/\s+/)[0] || '');
+        candidates.push(attrs['data-original'] || attrs['data-src'] || attrs['data-lazy-src'] || attrs.srcset?.split(',')[0]?.trim().split(/\s+/)[0] || attrs.src || '');
       }
     }
   } else if (/@(?:src|data-src|data-original)(?:##|$)/i.test(expression) || /^\$/.test(expression)) {
@@ -45,7 +47,8 @@ export function imageUrlsFromRule(body: string, expression: string, baseUrl: str
     return imageUrlsFromRule(body, `${expression}@html`, baseUrl);
   }
   const urls = new Set<string>();
-  for (const item of candidates.slice(0, 300)) {
+  if (candidates.length > 5000) throw new Error('单话图片超过 5000 张，暂不支持。');
+  for (const item of candidates) {
     if (!item || /^data:|^javascript:/i.test(item)) continue;
     try { urls.add(httpUrl(item, baseUrl)); } catch { /* Skip malformed optional images. */ }
   }
@@ -70,8 +73,13 @@ export function createRuleReader(document: RuleSourceDocument) {
     if (typeof contentRule !== 'string' || !contentRule.trim()) return undefined;
     compileFieldRule(contentRule);
     const sourceId = ruleSourceId(document);
+    const manmanApp = new URL(document.bookSourceUrl).hostname === 'www.manmanapp.com';
     const siteOrigin = sourceSiteOrigin(document);
-    const readPage = (url: string, signal?: AbortSignal) => fetchReadingPage(url, signal, 20000, siteOrigin);
+    const readPage = (url: string, signal?: AbortSignal) => {
+      const target = new URL(url);
+      if (target.hostname.endsWith('manhuahao.com') && /\.html$/i.test(target.pathname)) target.searchParams.set('__noval_ts', String(Date.now()));
+      return fetchReadingPage(target.href, signal, 20000, siteOrigin);
+    };
     const isManga = document.bookSourceType === 2;
     const details = new Map<string, Promise<{ book: Book; chaptersUrl: string }>>();
     const catalogs = new Map<string, ChapterMeta[]>();
@@ -113,9 +121,11 @@ export function createRuleReader(document: RuleSourceDocument) {
           const id = idFromUrl(url);
           if (seen.has(id)) return [];
           seen.add(id);
-          return [{ id, bookId, title: name.slice(0, 512) }];
+          const locked = manmanApp && item.format === 'html' && selectAll('.start_read img[src*="lock"],.start_read img[alt*="lock" i]', item.value).length > 0;
+          return [{ id, bookId, title: name.slice(0, 512), ...(locked ? { locked: true } : {}) }];
         });
         if (toc.reverse === true) chapters.reverse();
+        if (!chapters.length) throw new Error('未能读取章节目录，请检查书源目录规则或网站是否限制访问。');
         catalogs.set(bookId, chapters);
         while (catalogs.size > 5) catalogs.delete(catalogs.keys().next().value!);
         return chapters;
@@ -125,13 +135,10 @@ export function createRuleReader(document: RuleSourceDocument) {
         const chapter = chapters.find(item => item.id === chapterId);
         if (!chapter) return null;
         const url = bookUrlFromId(chapterId).toString();
-        let body: string;
-        if (document.novalParser?.browser === 'manhuahao') {
-          body = (await loadBrowserPage({ source: 'manhuahao', name: document.bookSourceName, url, selector: contentRule, purpose: '加载漫画图片' }, signal)).html;
-        } else body = await readPage(url, signal);
+        const body = await readPage(url, signal);
         if (isManga) {
+          if (manmanApp && /\/images\/pay_end\.jpg/i.test(body)) throw new Error('漫漫漫画此章节需要在官方客户端订阅，无法直接读取。');
           const imageUrls = imageUrlsFromRule(body, contentRule, url);
-          console.log('imageUrls', imageUrls, body, contentRule, url);
           if (!imageUrls.length) throw new Error('此话没有可读取的图片，请检查漫画正文规则。');
           const fallbacks = new Map(selectAll('#noval-site-images img', parseDocument(body)).flatMap(node => {
             if (!('attribs' in node)) return [];

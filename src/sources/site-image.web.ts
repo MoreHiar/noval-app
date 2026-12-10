@@ -11,6 +11,10 @@ export function testSiteImage(uri: string, signal: AbortSignal): Promise<void> {
     image.referrerPolicy = 'no-referrer';
     image.onload = () => done(image.naturalWidth > 0 && image.naturalHeight > 0 ? undefined : new Error('漫画图片无法显示。'));
     image.onerror = () => done(new Error('漫画图片加载失败。'));
-    image.src = uri;
+    try {
+      const target = new URL(uri);
+      image.src = (target.hostname === 's3-sign.gimg.top' && target.searchParams.has('__noval_referrer') || /p[1-9]-zhuxiaobang-sign\.shimolife\.com$/.test(target.hostname))
+        ? `/api/offline-asset?url=${encodeURIComponent(uri)}` : uri;
+    } catch { image.src = uri; }
   });
 }

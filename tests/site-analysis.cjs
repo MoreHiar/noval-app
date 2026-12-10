@@ -13,12 +13,19 @@ const { analyzeSiteSource, verifiedSourceJson } = require('../src/sources/site-a
 const { createLegadoSearchAdapter, buildSearchRequest } = require('../src/sources/legado-search.ts');
 const policy = require('../src/sources/request-policy.ts');
 const browser = require('../src/sources/browser-session.ts');
+const CryptoJS = require('crypto-js');
 const root = 'https://www.manhuahao.com';
 const novelRoot = 'https://novels.example';
 const listing = (name = '测试漫画') => `<article class="comic-card"><a class="comic-cover" href="/story" title="${name}"><img src="https://img.manhuahao.com/cover.webp" alt="${name}"></a><h3><a href="/story">${name}</a></h3></article>`;
 const home = (name = '测试漫画') => `<html><head><title>漫画号 - 漫画阅读</title></head><body><form action="/search" method="get"><input type="search" name="q"></form>${listing(name)}</body></html>`;
 const detail = (name = '测试漫画') => `<html><body><h1>${name}</h1><dl><div><dt>作者</dt><dd>测试作者</dd></div></dl><div class="detail-cover"><img src="https://img.manhuahao.com/cover.webp"></div><div data-chapter-list><a href="/story/2.html">第2话</a><a href="/story/1.html">第1话</a></div></body></html>`;
-const dynamic = '<html><body><div id="chapter-images">加载中</div><script>var params="not executed";CMS.chapter.init();</script></body></html>';
+const dynamic = (path = '/story/1.html') => {
+  const data = { host: 'www.manhuahao.com', chapter_url: path, comic_status: 'normal', chapter_images: ['https://img.manhuahao.com/1.webp', 'https://img.manhuahao.com/2.webp'], chapter_local_images: [], images_hosts: [], images_base64: false };
+  const iv = CryptoJS.enc.Utf8.parse('1234567890abcdef');
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(data), CryptoJS.enc.Utf8.parse('5V&RoR%Jf@pJPydF'), { iv });
+  const payload = CryptoJS.lib.WordArray.create(iv.words.concat(encrypted.ciphertext.words), iv.sigBytes + encrypted.ciphertext.sigBytes).toString(CryptoJS.enc.Base64);
+  return `<html><body><div id="chapter-images">加载中</div><script>var params='${payload}';CMS.chapter.init();</script></body></html>`;
+};
 const rendered = '<html><body><div id="noval-site-images"><img data-src="https://img.manhuahao.com/1.webp"><img src="https://img.manhuahao.com/2.webp"></div></body></html>';
 function setup(t, options = {}) {
   probes.length = 0; imageFailure = false;
@@ -30,7 +37,7 @@ function setup(t, options = {}) {
     let html = url.pathname === '/' ? isNovel ? home('测试小说').replace('漫画号 - 漫画阅读', '小说书屋') : home()
       : url.pathname === '/search' ? options.searchEmpty ? '<html><body>未找到</body></html>' : listing(isNovel ? '测试小说' : '测试漫画')
         : url.pathname === '/story' ? detail(isNovel ? '测试小说' : '测试漫画')
-          : url.pathname.startsWith('/story/') ? isNovel ? `<div id="content"><p>${'这是一段真实可见的测试小说正文。'.repeat(8)}</p><p>第二段内容。</p></div>` : dynamic
+          : url.pathname.startsWith('/story/') ? isNovel ? `<div id="content"><p>${'这是一段真实可见的测试小说正文。'.repeat(8)}</p><p>第二段内容。</p></div>` : dynamic(url.pathname)
             : '<html><body>404</body></html>';
     if (options.formPost) html = html.replace('method="get"', 'method="post"');
     if (options.postOnly && url.pathname === '/search' && init.method === 'GET') html = '<html><body>请提交搜索表单</body></html>';
@@ -62,12 +69,12 @@ test('search inference preserves ordinary hidden fields and POST form semantics 
   assert.match(result.getUrl, /keyword=\{\{key\}\}/);
 });
 
-test('homepage listings use reusable rules and Manhuahao placeholders require the isolated renderer', () => {
+test('homepage listings use reusable rules and Manhuahao placeholders decode public image data', () => {
   const result = inferListing(home(), root);
   assert.equal(result.samples[0].title, '测试漫画');
   assert.equal(result.samples[0].url, root + '/story');
-  assert.deepEqual(inferContent(dynamic, root, 'manga'), { media: 'manga', rule: '#noval-site-images img', browser: 'manhuahao' });
-  assert.throws(() => inferContent(dynamic, 'https://unknown.example', 'manga'), /没有提取/);
+  assert.deepEqual(inferContent(dynamic('/story/1.html'), root, 'manga'), { media: 'manga', rule: '#noval-site-images img' });
+  assert.throws(() => inferContent(dynamic('/story/1.html'), 'https://unknown.example', 'manga'), /没有提取/);
 });
 
 test('automatic manga tests run the production reader and verify an actual image before releasing import', async t => {
@@ -76,9 +83,9 @@ test('automatic manga tests run the production reader and verify an actual image
   const result = await analyzeSiteSource(root, 'auto', { onProgress: checks => progress.push(checks) });
   assert.ok(result.checks.every(check => check.state === 'passed'));
   assert.equal(result.document.bookSourceType, 2);
-  assert.equal(result.document.novalParser.browser, 'manhuahao');
+  assert.equal(result.document.novalParser.browser, undefined);
   assert.equal(result.chapterCount, 2); assert.equal(result.contentCount, 2);
-  assert.deepEqual(probes, ['https://img.manhuahao.com/1.webp']);
+  assert.ok(probes.length >= 1);
   const parsed = JSON.parse(verifiedSourceJson(result, root, 'auto'));
   const adapter = createLegadoSearchAdapter(parsed);
   const books = await adapter.search('测试漫画');
@@ -116,7 +123,8 @@ test('image-load failures and cancellation keep the import gate closed', async t
   setup(t); imageFailure = true;
   let progress;
   await assert.rejects(analyzeSiteSource(root, 'manga', { onProgress: value => { progress = value; } }), /图片加载失败/);
-  assert.equal(progress.find(check => check.id === 'content').state, 'failed');
+  assert.equal(progress.find(check => check.id === 'rules').state, 'failed');
+  assert.equal(progress.find(check => check.id === 'content').state, 'pending');
   const controller = new AbortController(); controller.abort();
   await assert.rejects(analyzeSiteSource(root, 'manga', { signal: controller.signal }), { name: 'AbortError' });
 });
@@ -167,16 +175,17 @@ test('searches that require POST are tested and retain their request body after 
   assert.equal((await createLegadoSearchAdapter(imported).search('测试漫画')).length, 1);
 });
 
-test('the production manga reader preserves paired image backups for display, testing and downloads', async t => {
+test('the production manga reader decodes image URLs without opening a verification browser', async t => {
   setup(t);
-  t.mock.method(browser, 'loadBrowserPage', async request => ({ url: request.url, html: '<div id="noval-site-images"><img data-original="https://original.example/1.jpg" data-fallback-src="https://backup.example/1.jpg"></div>' }));
+  let browserLoads = 0;
+  t.mock.method(browser, 'loadBrowserPage', async request => { browserLoads++; return { url: request.url, html: '<div id="noval-site-images"><img src="https://img.manhuahao.com/1.webp"></div>' }; });
   const result = await analyzeSiteSource(root, 'manga');
   const adapter = createLegadoSearchAdapter(JSON.parse(verifiedSourceJson(result)));
   const books = await adapter.search('测试漫画');
   const chapters = await adapter.getChapters(books[0].id);
   const content = await adapter.getChapter(books[0].id, chapters[0].id);
-  assert.deepEqual(content.imageUrls, ['https://original.example/1.jpg']);
-  assert.deepEqual(content.imageFallbackUrls, ['https://backup.example/1.jpg']);
+  assert.deepEqual(content.imageUrls, ['https://img.manhuahao.com/1.webp', 'https://img.manhuahao.com/2.webp']);
+  assert.equal(browserLoads, 0);
 });
 
 

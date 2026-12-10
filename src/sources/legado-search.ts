@@ -11,7 +11,7 @@ import { isFanqieSourceId } from './fanqie';
 import { createFanqieReader } from './reading';
 import { createJgwxsReader } from './jgwxs-reader';
 import { createWashaiReader } from './washai-reader';
-import { BQG349_URL, createBqg349Reader } from './bqg349-reader';
+import { BQG349_URL, BQG693_URL, createBqg349Reader } from './bqg349-reader';
 import { browserSearch, browserSearchRules } from './browser-search';
 import { loadBrowserPage } from './browser-session';
 import { createQidianReader } from './qidian-reader';
@@ -157,8 +157,10 @@ function aborted(): Error {
 export function createLegadoSearchAdapter(document: RuleSourceDocument, getSavedBook?: (bookId: string) => Promise<Book | null>): SourceAdapter {
   const sourceId = ruleSourceId(document);
   const sourceUrl = document.bookSourceUrl.trim().replace(/\/$/, '');
-  const ruleReader = createRuleReader(document);
-  const reader = isFanqieSourceId(sourceId) ? createFanqieReader(sourceId) : sourceUrl === 'https://www.jgwxs.com' ? createJgwxsReader(sourceId) : sourceUrl === 'https://book.washai.net' ? createWashaiReader(sourceId) : sourceUrl === BQG349_URL ? createBqg349Reader(sourceId) : isLegacyQidianSearch(document) ? createQidianReader(sourceId) : browserSearch(document,'test') ? createBrowserReader(document) : ruleReader;
+  const readingDocument = sourceUrl === 'https://www.guazimanhua.com' && document.ruleContent?.content === '.reader-images img'
+    ? { ...document, ruleContent: { ...document.ruleContent, content: '.reader-images img, [data-reader-images] img.reading-image' } } : document;
+  const ruleReader = createRuleReader(readingDocument);
+  const reader = isFanqieSourceId(sourceId) ? createFanqieReader(sourceId) : sourceUrl === 'https://www.jgwxs.com' ? createJgwxsReader(sourceId) : sourceUrl === 'https://book.washai.net' ? createWashaiReader(sourceId) : [BQG349_URL, BQG693_URL].includes(sourceUrl) ? createBqg349Reader(sourceId, sourceUrl) : isLegacyQidianSearch(document) ? createQidianReader(sourceId) : browserSearch(document,'test') ? createBrowserReader(document) : ruleReader;
   const cache = new Map<string, Book>();
   let compiled: ReturnType<typeof compileSearch> | undefined;
   let searchUnavailableReason: string | undefined;
@@ -195,6 +197,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
       const browser = browserSearch(document,query.trim());
       const timer = setTimeout(() => { timedOut = true; cancel(); }, browser || sourceUrl === 'https://book.washai.net' ? 300000 : TIMEOUT_MS);
       try {
+        if (browser) throw new Error('此书源要求完成网站验证。为避免中断搜索，请改用无需验证的书源。');
         const request = browser ? buildSearchRequest(document,query.trim()) : await resolveSearchRequest(document, query.trim(), controller.signal);
         controller.signal.throwIfAborted();
         const page = browser ? await loadBrowserPage(browser,controller.signal) : undefined;
