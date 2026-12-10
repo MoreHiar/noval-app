@@ -1,3 +1,5 @@
+import { NumberSetting } from '../components/NumberSetting';
+import { DownloadButton } from '../offline/DownloadButton';
 import { useAppTheme } from '../state/appearance';
 import { useThemedStyles, type AppTheme } from '../components/theme';
 import { useState } from 'react';
@@ -6,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import type { Book, ChapterMeta } from '../domain/books';
 import { useLibrary } from '../state/library';
-import { LINE_SPACING_OPTIONS, TURN_ANIMATION_OPTIONS, type ReaderPreferences } from './preferences';
+import { READER_FONT_OPTIONS, TURN_ANIMATION_OPTIONS, type ReaderPreferences } from './preferences';
 
 type Panel = 'menu' | 'chapters' | 'settings';
 type Props = {
@@ -37,7 +39,7 @@ export function ReaderControls(props: Props) {
   const [panel, setPanel] = useState<Panel>('menu');
   const [saving, setSaving] = useState(false);
   const [shelfError, setShelfError] = useState('');
-  const { isOnShelf, setBookOnShelf } = useLibrary();
+  const { isOnShelf, setBookOnShelf, getSource, getOnlineSource } = useLibrary();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const chapterIndex = chapters.findIndex(chapter => chapter.id === chapterId);
@@ -87,7 +89,13 @@ export function ReaderControls(props: Props) {
             <Text style={styles.fontValue}>{preferences.fontSize}</Text>
             <Pressable disabled={preferences.fontSize >= 30} onPress={() => onPreferences({ fontSize: preferences.fontSize + 2 })} accessibilityRole="button" accessibilityLabel="增大字号" style={[styles.stepButton, preferences.fontSize >= 30 && styles.disabled]}><Text style={styles.stepText}>A＋</Text></Pressable>
           </View></View>
-          <View style={styles.settingRow}><Text style={styles.settingLabel}>行间距</Text><View style={styles.options}>{LINE_SPACING_OPTIONS.map(option => <Pressable key={option.value} onPress={() => onPreferences({ lineSpacing: option.value })} accessibilityRole="radio" accessibilityLabel={`行间距${option.label}`} aria-checked={option.value === preferences.lineSpacing} style={[styles.option, option.value === preferences.lineSpacing && styles.selectedOption]}><Text style={[styles.optionText, option.value === preferences.lineSpacing && styles.activeText]}>{option.label}</Text></Pressable>)}</View></View>
+          <View style={{ paddingHorizontal: 24 }}>
+            <NumberSetting label="行间距" value={preferences.lineSpacing} min={1} max={3} step={0.05} suffix="倍" onChange={lineSpacing => onPreferences({ lineSpacing })} />
+            <NumberSetting label="段间距" value={preferences.paragraphSpacing} min={0} max={80} suffix="点" onChange={paragraphSpacing => onPreferences({ paragraphSpacing })} />
+            <NumberSetting label="提前缓存" value={preferences.prefetchChapters} min={0} max={20} suffix="章" onChange={prefetchChapters => onPreferences({ prefetchChapters })} />
+          </View>
+          <Text style={styles.settingsHint}>提前缓存：0 为关闭，离开应用后清除</Text>
+          <View style={styles.settingRow}><Text style={styles.settingLabel}>字体</Text><View style={[styles.options, { flexWrap: 'wrap' }]}>{READER_FONT_OPTIONS.map(option => <Pressable key={option.value} onPress={() => onPreferences({ font: option.value })} accessibilityRole="radio" aria-checked={option.value === preferences.font} style={[styles.option, { minWidth: 90 }, option.value === preferences.font && styles.selectedOption]}><Text style={[styles.optionText, option.value === preferences.font && styles.activeText]}>{option.label}</Text></Pressable>)}</View></View>
           <View style={styles.settingRow}><Text style={styles.settingLabel}>翻页动画</Text><View style={styles.options}>{TURN_ANIMATION_OPTIONS.map(option => <Pressable key={option.value} onPress={() => onPreferences({ animation: option.value })} accessibilityRole="radio" aria-checked={option.value === preferences.animation} style={[styles.option, option.value === preferences.animation && styles.selectedOption]}><Text style={[styles.optionText, option.value === preferences.animation && styles.activeText]}>{option.label}</Text></Pressable>)}</View></View>
           <Text style={styles.settingsHint}>设置即时生效，并自动保存</Text>
         </ScrollView> : <View style={styles.chapterNavigation}>
@@ -95,6 +103,7 @@ export function ReaderControls(props: Props) {
           <View style={styles.readingPosition}><Text numberOfLines={1} style={styles.positionTitle}>{chapters[chapterIndex]?.title ?? '当前章节'}</Text><Text style={styles.caption}>{pageLabel}</Text></View>
           <Pressable onPress={() => next && onChapter(next)} disabled={busy || !next || next.locked} accessibilityRole="button" style={[styles.chapterButton, (!next || next.locked || busy) && styles.disabled]}><Text style={styles.navigationText}>下一章</Text></Pressable>
         </View>}
+        {panel === 'menu' && book && getSource(book.sourceId) ? <View style={{ paddingHorizontal: 24, paddingBottom: 12 }}><DownloadButton source={getOnlineSource(book.sourceId) ?? getSource(book.sourceId)!} book={book} chapters={chapters} /></View> : null}
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <View style={styles.tools}>
           <Pressable style={[styles.tool, panel === 'chapters' && styles.activeTool]} onPress={() => setPanel(panel === 'chapters' ? 'menu' : 'chapters')} accessibilityRole="button" accessibilityLabel="章节目录" aria-expanded={panel === 'chapters'}><Icon name="chapters" color={panel === 'chapters' ? theme.success : undefined} /><Text style={[styles.toolLabel, panel === 'chapters' && styles.activeText]}>目录</Text></Pressable>

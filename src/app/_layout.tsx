@@ -30,6 +30,7 @@ function AppNavigation() {
       <LibraryProvider>
         <Stack screenOptions={{ headerStyle: { backgroundColor: theme.background }, headerTintColor: theme.ink, headerShadowVisible: false, contentStyle: { backgroundColor: theme.background } }}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="downloads" options={{ title: '离线缓存' }} />
           <Stack.Screen name="search" options={{ headerShown: false }} />
           <Stack.Screen name="source/index" options={{ title: '书源管理' }} />
           <Stack.Screen name="source/edit" options={{ title: '书源信息' }} />

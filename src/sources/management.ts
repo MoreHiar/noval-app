@@ -154,3 +154,12 @@ export function parseLibraryData(input: string): LibraryData {
   const shelfBooks = (raw.shelfBooks as unknown[] | undefined)?.map(snapshotBook) ?? [];
   return reconcileShelf({ version: 1, definitions, shelf: raw.shelf as string[], shelfBooks });
 }
+
+export function moveSource(current: LibraryData, id: string, targetId: string): LibraryData {
+  const definitions = [...current.definitions];
+  const from = definitions.findIndex(item => definitionId(item) === id);
+  const to = definitions.findIndex(item => definitionId(item) === targetId);
+  if (from < 0 || to < 0 || from === to) return current;
+  definitions.splice(to, 0, definitions.splice(from, 1)[0]);
+  return { ...current, definitions };
+}

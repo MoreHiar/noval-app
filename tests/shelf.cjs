@@ -367,3 +367,18 @@ test('fresh and legacy installs add only Jgwxs', async t => {
     assert.equal(raw.prepare('SELECT count(*) AS count FROM default_source_bundles').get().count, 1);
   }
 });
+
+test('custom source order persists and moving a filtered neighbor preserves unrelated sources and shelf', async t => {
+  const { moveSource } = require('../src/sources/management.ts');
+  const { store } = await database(t);
+  const data = await store.load(initial(), noLegacy);
+  const before = data.definitions.map(definitionId);
+  const moved = moveSource(data, before[0], before.at(-1));
+  assert.deepEqual(data.definitions.map(definitionId), before);
+  assert.deepEqual(moved.definitions.map(definitionId), [...before.slice(1), before[0]]);
+  assert.deepEqual(moved.shelf, data.shelf);
+  await store.save(moved);
+  const restored = await store.load(initial(), forbiddenLegacy);
+  assert.deepEqual(restored.definitions.map(definitionId), moved.definitions.map(definitionId));
+  assert.equal(moveSource(restored, 'missing', before[0]), restored);
+});

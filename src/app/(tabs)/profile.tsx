@@ -1,3 +1,5 @@
+import { NumberSetting } from '../../components/NumberSetting';
+import { useReaderPreferences } from '../../reader/useReaderPreferences';
 import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,6 +17,7 @@ const appearanceOptions: { mode: AppearanceMode; label: string; symbol: string; 
 ];
 
 export default function ProfileScreen() {
+  const reading = useReaderPreferences();
   const styles = useThemedStyles(createStyles);
   const { mode, setMode, error, ready } = useAppTheme();
   const { shelf, sourceDefinitions } = useLibrary();
@@ -41,10 +44,20 @@ export default function ProfileScreen() {
           <View style={styles.sourceCopy}><Text style={styles.sourceEntryTitle}>书源管理</Text><Text style={styles.sourceEntryHint}>导入、启停与编辑小说和漫画书源</Text></View>
           <Text style={styles.sourceChevron}>›</Text>
         </Pressable>
+        <Pressable style={styles.sourceEntry} onPress={() => router.push('/downloads')} accessibilityRole="button" accessibilityLabel="离线缓存">
+          <View style={styles.sourceIcon}><Text style={styles.appearanceSymbol}>↓</Text></View>
+          <View style={styles.sourceCopy}><Text style={styles.sourceEntryTitle}>离线缓存</Text><Text style={styles.sourceEntryHint}>管理已下载的小说与漫画，无网络也能阅读</Text></View><Text style={styles.sourceChevron}>›</Text>
+        </Pressable>
         <View style={styles.sourceEntry}>
           <View style={styles.sourceIcon}><TabBarIcon name="novels" color={styles.sourceIconText.color} size={18} /></View>
           <View style={styles.sourceCopy}><Text style={styles.sourceEntryTitle}>本机阅读进度</Text><Text style={styles.sourceEntryHint}>打开作品即可继续阅读</Text></View>
         </View>
+      </View>
+      <View style={styles.sourceSection}>
+        <Text style={styles.sectionTitle}>提前缓存</Text>
+        {reading.ready ? <NumberSetting label="章节数量" value={reading.preferences.prefetchChapters} min={0} max={20} suffix="章" onChange={prefetchChapters => reading.update({ prefetchChapters })} /> : null}
+        <Text style={styles.sourceEntryHint}>小说与漫画通用，默认 3 章，0 为关闭。离开应用后清除，已下载内容保留。</Text>
+        {reading.error ? <Text accessibilityRole="alert" style={styles.error}>{reading.error}</Text> : null}
       </View>
       <View style={styles.sourceSection}>
         <Text style={styles.sectionTitle}>短剧</Text>

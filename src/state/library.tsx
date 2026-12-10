@@ -1,7 +1,10 @@
+import { AppState, Platform } from 'react-native';
+import { clearPrefetch } from '../offline/prefetch';
+import { offlineSource, withOfflineReading } from '../offline/reading';
 import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Book, ManagedSource, SourceAdapter, RuleSourceDocument } from '../domain/books';
 import { javascriptDocument, javascriptExampleSource } from '../sources/javascript';
-import { bookKey, deleteDefinition, deleteRuleSources, getShelfBooks, LibraryData, mergeSources, parseSourceImport, saveDefinition, setAllRuleSourcesEnabled, setShelfBook } from '../sources/management';
+import { bookKey, deleteDefinition, deleteRuleSources, getShelfBooks, LibraryData, mergeSources, moveSource, parseSourceImport, saveDefinition, setAllRuleSourcesEnabled, setShelfBook } from '../sources/management';
 import { loadLibrary, loadShelfBook, saveLibrary } from '../storage/library';
 import { createStaticAdapter } from '../sources/static';
 import { createLegadoSearchAdapter } from '../sources/legado-search';
@@ -19,6 +22,8 @@ type LibraryState = {
   retryLoad(): void;
   saveSource(document: RuleSourceDocument, enabled: boolean, existingId?: string): Promise<void>;
   importSources(input: string, replace: boolean): Promise<ImportResult>;
+  moveSource(id: string, targetId: string): Promise<void>;
+  getOnlineSource(id: string): SourceAdapter | undefined;
   removeSource(id: string): Promise<void>;
   removeSources(ids: string[]): Promise<void>;
   setSourceEnabled(id: string, enabled: boolean): Promise<void>;
@@ -42,6 +47,17 @@ export function LibraryProvider({ children }: PropsWithChildren) {
   const readyRef = useRef(false);
   const [storageError, setStorageError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [session, setSession] = useState(0);
+  useEffect(() => {
+    void clearPrefetch().catch(() => undefined);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state !== 'active') void clearPrefetch().catch(() => undefined);
+      else setSession(value => value + 1);
+    });
+    const hidden = () => { if (document.hidden) void clearPrefetch().catch(() => undefined); };
+    if (Platform.OS === 'web') document.addEventListener('visibilitychange', hidden);
+    return () => { subscription.remove(); if (Platform.OS === 'web') document.removeEventListener('visibilitychange', hidden); };
+  }, []);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
@@ -74,15 +90,21 @@ export function LibraryProvider({ children }: PropsWithChildren) {
     return operation;
   }, []);
 
-  const sources = useMemo(() => data.definitions.map(entry => {
-    if (isRuleSource(entry)) return createLegadoSearchAdapter(entry.document,
-      bookId => loadShelfBook(definitionId(entry), bookId));
-    const { document, kind } = entry;
-    if (kind === 'javascript' && document.id === javascriptDocument.id) {
-      return { ...javascriptExampleSource, info: { ...javascriptExampleSource.info, name: document.name, description: document.description ?? '' } };
-    }
-    return createStaticAdapter(document, kind);
-  }), [data.definitions]);
+  const onlineSources = useMemo(() => {
+    // Recreate adapter-owned memory caches for each foreground session.
+    void session;
+    return data.definitions.map(entry => {
+      if (isRuleSource(entry)) return createLegadoSearchAdapter(entry.document,
+        bookId => loadShelfBook(definitionId(entry), bookId));
+      const { document, kind } = entry;
+      if (kind === 'javascript' && document.id === javascriptDocument.id) {
+        return { ...javascriptExampleSource, info: { ...javascriptExampleSource.info, name: document.name, description: document.description ?? '' } };
+      }
+      return createStaticAdapter(document, kind);
+    });
+  }, [data.definitions, session]);
+  const sources = useMemo(() => onlineSources.map(withOfflineReading), [onlineSources]);
+  const offlineSources = useRef(new Map<string, SourceAdapter>());
   const enabledSources = useMemo(() => sources.filter(source => data.definitions.some(entry => definitionId(entry) === source.info.id && entry.enabled)), [sources, data.definitions]);
   const shelfBooks = useMemo(() => getShelfBooks(data), [data]);
 
@@ -97,6 +119,8 @@ export function LibraryProvider({ children }: PropsWithChildren) {
         return { data: next, result };
       });
     },
+    getOnlineSource: id => onlineSources.find(source => source.info.id === id),
+    moveSource: (id, targetId) => update(current => ({ data: moveSource(current, id, targetId), result: undefined })),
     removeSource: id => update(current => ({ data: deleteDefinition(current, id), result: undefined })),
     removeSources: ids => update(current => ({ data: deleteRuleSources(current, ids), result: undefined })),
     setSourceEnabled: (id, enabled) => update(current => ({
@@ -105,7 +129,12 @@ export function LibraryProvider({ children }: PropsWithChildren) {
     setAllSourcesEnabled: enabled => update(current => ({ data: setAllRuleSourcesEnabled(current, enabled), result: undefined })),
     setBookOnShelf: (book, present) => update(current => ({ data: setShelfBook(current, book, present), result: undefined })),
     isOnShelf: book => data.shelf.includes(bookKey(book)),
-    getSource: id => sources.find(source => source.info.id === id),
+    getSource: id => {
+      const source = sources.find(item => item.info.id === id);
+      if (source) return source;
+      if (!offlineSources.current.has(id)) offlineSources.current.set(id, offlineSource(id));
+      return offlineSources.current.get(id);
+    },
   };
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
