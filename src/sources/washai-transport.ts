@@ -1,4 +1,3 @@
-import { loadBrowserPage } from './browser-session';
 import { browserPageMatches, type BrowserPageRequest } from './browser-policy';
 import type { SearchRequest, SearchResponse } from './search-transport';
 
@@ -19,12 +18,10 @@ export function washaiPageRequest(input: string): BrowserPageRequest | undefined
 // Keep protected requests inside the browser once verification is required. Fetch
 // cannot reuse a WebView's browser identity merely by copying its cookies.
 export function createWashaiTransport(direct: Transport): Transport {
-  let browserSession = false;
   return async (request, signal) => {
     const browser = request.init.method === 'GET' ? washaiPageRequest(request.url) : undefined;
     if (!browser) return direct(request, signal);
     signal.throwIfAborted();
-    if (!browserSession) {
       const controller = new AbortController();
       const abort = () => controller.abort(signal.reason);
       signal.addEventListener('abort', abort, { once: true });
@@ -40,13 +37,10 @@ export function createWashaiTransport(direct: Transport): Transport {
           /<title[^>]*>\s*(?:Just a moment|Attention Required)/i.test(body) ||
           (!response.ok && /\/cdn-cgi\/challenge-platform\//i.test(body));
         if (!challenge) return { ok: response.ok, status: response.status, url: response.url, headers: response.headers, text: async () => body };
-        browserSession = true;
+        throw new Error('书海阁要求完成网站验证。为避免中断搜索，请改用无需验证的书源。');
       } finally {
         clearTimeout(timer);
         signal.removeEventListener('abort', abort);
       }
-    }
-    const page = await loadBrowserPage(browser, signal);
-    return { ok: true, status: 200, url: page.url, headers: new Headers({ 'Content-Type': 'text/html; charset=utf-8' }), text: async () => page.html };
   };
 }

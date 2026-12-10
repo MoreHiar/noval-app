@@ -1,3 +1,4 @@
+import { assertSiteTarget, sourceSiteOrigin } from './site-policy';
 import JSON5 from 'json5';
 import { parseDocument } from 'htmlparser2';
 import { selectAll } from 'css-select';
@@ -10,7 +11,7 @@ import { isFanqieSourceId } from './fanqie';
 import { createFanqieReader } from './reading';
 import { createJgwxsReader } from './jgwxs-reader';
 import { createWashaiReader } from './washai-reader';
-import { BQG349_URL, createBqg349Reader } from './bqg349-reader';
+import { BQG349_URL, BQG693_URL, createBqg349Reader } from './bqg349-reader';
 import { browserSearch, browserSearchRules } from './browser-search';
 import { loadBrowserPage } from './browser-session';
 import { createQidianReader } from './qidian-reader';
@@ -101,7 +102,10 @@ export function buildSearchRequest(document: RuleSourceDocument, keyword: string
   if (url.hostname === 'appi.kuwo.cn' && url.protocol === 'http:') url.protocol = 'https:';
   // Avoid the old host's POST → GET redirect, which discards the search keyword.
   if (isLegacySuduguSearch(url)) { url.hostname = 'www.sudugu.cc'; url.protocol = 'https:'; }
+  const siteOrigin = sourceSiteOrigin(document);
+  if (siteOrigin) assertSiteTarget(siteOrigin, url.href);
   return {
+    ...(siteOrigin ? { siteOrigin } : {}),
     url: url.toString(),
     init: { method, headers, credentials: 'omit' as const, ...(options.body !== undefined ? { body: interpolate(options.body) } : {}) },
   };
@@ -153,8 +157,10 @@ function aborted(): Error {
 export function createLegadoSearchAdapter(document: RuleSourceDocument, getSavedBook?: (bookId: string) => Promise<Book | null>): SourceAdapter {
   const sourceId = ruleSourceId(document);
   const sourceUrl = document.bookSourceUrl.trim().replace(/\/$/, '');
-  const ruleReader = createRuleReader(document);
-  const reader = isFanqieSourceId(sourceId) ? createFanqieReader(sourceId) : sourceUrl === 'https://www.jgwxs.com' ? createJgwxsReader(sourceId) : sourceUrl === 'https://book.washai.net' ? createWashaiReader(sourceId) : sourceUrl === BQG349_URL ? createBqg349Reader(sourceId) : isLegacyQidianSearch(document) ? createQidianReader(sourceId) : browserSearch(document,'test') ? createBrowserReader(document) : ruleReader;
+  const readingDocument = sourceUrl === 'https://www.guazimanhua.com' && document.ruleContent?.content === '.reader-images img'
+    ? { ...document, ruleContent: { ...document.ruleContent, content: '.reader-images img, [data-reader-images] img.reading-image' } } : document;
+  const ruleReader = createRuleReader(readingDocument);
+  const reader = isFanqieSourceId(sourceId) ? createFanqieReader(sourceId) : sourceUrl === 'https://www.jgwxs.com' ? createJgwxsReader(sourceId) : sourceUrl === 'https://book.washai.net' ? createWashaiReader(sourceId) : [BQG349_URL, BQG693_URL].includes(sourceUrl) ? createBqg349Reader(sourceId, sourceUrl) : isLegacyQidianSearch(document) ? createQidianReader(sourceId) : browserSearch(document,'test') ? createBrowserReader(document) : ruleReader;
   const cache = new Map<string, Book>();
   let compiled: ReturnType<typeof compileSearch> | undefined;
   let searchUnavailableReason: string | undefined;
@@ -191,6 +197,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
       const browser = browserSearch(document,query.trim());
       const timer = setTimeout(() => { timedOut = true; cancel(); }, browser || sourceUrl === 'https://book.washai.net' ? 300000 : TIMEOUT_MS);
       try {
+        if (browser) throw new Error('此书源要求完成网站验证。为避免中断搜索，请改用无需验证的书源。');
         const request = browser ? buildSearchRequest(document,query.trim()) : await resolveSearchRequest(document, query.trim(), controller.signal);
         controller.signal.throwIfAborted();
         const page = browser ? await loadBrowserPage(browser,controller.signal) : undefined;
@@ -200,6 +207,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
         const contentType = response.headers.get('content-type') ?? '';
         const charset = contentType.match(/charset\s*=\s*["']?([^;\s"']+)/i)?.[1];
         if (charset && !/^utf-?8$/i.test(charset)) throw new Error('网站返回 ' + charset + ' 编码，尚未支持。');
+        if (document.novalParser && response.url) assertSiteTarget(document.bookSourceUrl, response.url);
         const html = await response.text();
         if (html.length > MAX_RESPONSE_SIZE) throw new Error('搜索响应超过 5 MB。');
         if (signal?.aborted) throw aborted();
@@ -211,7 +219,7 @@ export function createLegadoSearchAdapter(document: RuleSourceDocument, getSaved
           const link = compiled.bookUrl(item);
           if (!title || !link) continue;
           let url: string;
-          try { url = httpUrl(link, response.url || request.url); }
+          try { url = httpUrl(link, response.url || request.url); if (document.novalParser) assertSiteTarget(document.bookSourceUrl, url); }
           catch { continue; }
           let coverUrl: string | undefined;
           const cover = compiled.coverUrl(item);

@@ -1,3 +1,4 @@
+import { rateLimitInfo } from '../sources/request-policy';
 import { openDatabaseAsync } from 'expo-sqlite';
 import type { Book, Chapter, ChapterMeta, ReadingProgress } from '../domain/books';
 import { hasAsset, removeAssets, resolveAsset, storeAsset, type AssetScope } from './assets';
@@ -17,10 +18,17 @@ export async function commitOfflineChapter(download: Download, chapter: Chapter)
 export async function localizeChapter(chapter: Chapter, scope: AssetScope, owner: string, signal?: AbortSignal): Promise<Chapter> {
   const imageUrls: string[] = [];
   // Serial transfers bound memory usage even for very long comic chapters.
-  for (const url of chapter.imageUrls ?? []) imageUrls.push(await storeAsset(scope, owner, url, signal));
+  for (const [index, url] of (chapter.imageUrls ?? []).entries()) {
+    try { imageUrls.push(await storeAsset(scope, owner, url, signal)); }
+    catch (error) {
+      const fallback = chapter.imageFallbackUrls?.[index];
+      if (signal?.aborted || rateLimitInfo(error) || !fallback) throw error;
+      imageUrls.push(await storeAsset(scope, owner, fallback, signal));
+    }
+  }
   const fontUrl = chapter.fontUrl ? await storeAsset(scope, owner, chapter.fontUrl, signal) : undefined;
   signal?.throwIfAborted();
-  return { ...chapter, ...(chapter.imageUrls ? { imageUrls } : {}), ...(fontUrl ? { fontUrl } : {}) };
+  return { ...chapter, imageFallbackUrls: undefined, ...(chapter.imageUrls ? { imageUrls } : {}), ...(fontUrl ? { fontUrl } : {}) };
 }
 export async function resolveChapter(chapter: Chapter): Promise<Chapter> {
   return { ...chapter,

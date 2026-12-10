@@ -1,0 +1,38 @@
+{
+  "bookSourceType": 2,
+  "bookSourceGroup": "漫画",
+  "enabled": true,
+  "enabledExplore": true,
+  "bookSourceName": "动漫嗨",
+  "bookSourceUrl": "https://www.dongmanhi.com",
+  "bookSourceComment": "公开漫画搜索、完整目录及懒加载图片。",
+  "searchUrl": "/search?title={{key}}",
+  "exploreUrl": "首页::/",
+  "ruleSearch": {
+    "bookList": ".mh-list li",
+    "name": ".mh-item .title a@text",
+    "bookUrl": ".mh-item .title a@href",
+    "coverUrl": ".mh-cover@src"
+  },
+  "ruleExplore": {
+    "bookList": ".index-manga-item",
+    "name": ".index-manga-item-title a@text",
+    "bookUrl": ".index-manga-item-title a@href",
+    "coverUrl": ".index-manga-item-cover@src"
+  },
+  "ruleBookInfo": {
+    "name": ".detail-info-title@text",
+    "author": ".detail-info-tip span:first-child@text##^作者：",
+    "intro": ".detail-info-content@text",
+    "coverUrl": ".detail-info-cover@src"
+  },
+  "ruleToc": {
+    "chapterList": "#chapterlistload a",
+    "chapterName": "@title##在线漫画$",
+    "chapterUrl": "href",
+    "reverse": true
+  },
+  "ruleContent": {
+    "content": "#showimage img.lazyload"
+  }
+}

@@ -27,10 +27,10 @@ export function loadBrowserPage(request: BrowserPageRequest, signal?: AbortSigna
       if (error) reject(error); else resolve(page!);
     };
     const abort = () => { const error = new Error('已取消加载。'); error.name = 'AbortError'; done(error); };
-    const timer = setTimeout(() => done(new Error('网页验证等待超时，请重新搜索或重试。')), 300000);
+    const timer = setTimeout(() => done(new Error('网页验证等待超时，请重新搜索或重试。')), request.source === 'manhuahao' ? 45000 : 300000);
     tasks = [...tasks, { id, request, finish: page => {
       if (!allowedBrowserUrl(request.source, page.url) || page.html.length > 5 * 1024 * 1024) return done(new Error('网页地址或内容大小无效。'));
-      if (request.source === 'washai' && !browserPageMatches(request, page.url)) return done(new Error('书海阁返回的页面与请求不匹配，请重试。'));
+      if (['washai', 'manhuahao'].includes(request.source) && !browserPageMatches(request, page.url)) return done(new Error(`${request.name}返回的页面与请求不匹配，请重试。`));
       done(undefined, page);
     }, fail: error => done(error) }];
     signal?.addEventListener('abort', abort, { once: true }); changed();

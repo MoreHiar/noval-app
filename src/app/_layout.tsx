@@ -4,7 +4,6 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { LibraryProvider } from '../state/library';
 import { AppearanceProvider, useAppTheme } from '../state/appearance';
-import { SourceBrowser } from '../components/SourceBrowser';
 import { DramaRuntime } from '../components/DramaRuntime';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -34,6 +33,7 @@ function AppNavigation() {
           <Stack.Screen name="search" options={{ headerShown: false }} />
           <Stack.Screen name="source/index" options={{ title: '书源管理' }} />
           <Stack.Screen name="source/edit" options={{ title: '书源信息' }} />
+          <Stack.Screen name="source/analyze" options={{ title: '解析书源', headerBackButtonDisplayMode: 'minimal' }} />
           <Stack.Screen name="source/import" options={{ title: '导入书源' }} />
           <Stack.Screen name="book/[sourceId]/[bookId]" options={{ title: '书籍详情' }} />
           <Stack.Screen name="reader/[sourceId]/[bookId]/[chapterId]" options={{ headerShown: false, gestureEnabled: false, animation: 'none' }} />
@@ -43,7 +43,6 @@ function AppNavigation() {
           <Stack.Screen name="drama/[seriesId]" options={{ headerShown: false }} />
           <Stack.Screen name="drama/[seriesId]/[videoId]" options={{ headerShown: false }} />
         </Stack>
-        <SourceBrowser />
         <DramaRuntime />
       </LibraryProvider>
     </ThemeProvider>

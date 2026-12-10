@@ -22,7 +22,7 @@ function BrowserWindow({task}:{task:BrowserTask}) {
   const [error,setError] = useState('');
   const [text,setText] = useState('');
   const [width,setWidth] = useState(390);
-  const [interactive,setInteractive] = useState(task.request.source !== 'washai');
+  const [interactive,setInteractive] = useState(!['washai', 'manhuahao'].includes(task.request.source));
   const busy = useRef(false);
   const perform = async (action: string, extra: Record<string,unknown> = {}) => {
     if (!task || busy.current) return;
@@ -39,7 +39,7 @@ function BrowserWindow({task}:{task:BrowserTask}) {
     } catch (cause) {
       if (currentBrowserTask()?.id === task.id) {
         const message = cause instanceof Error ? cause.message : '网页连接失败。';
-        if (task.request.source === 'washai') task.fail(new Error(message));
+        if (['washai', 'manhuahao'].includes(task.request.source)) task.fail(new Error(message));
         else setError(message);
       }
     }

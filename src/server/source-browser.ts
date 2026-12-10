@@ -63,7 +63,7 @@ export async function handleSourceBrowser(request: Request): Promise<Response> {
     let session = runtime.sessions.get(id);
     if (input.action === 'start') {
       const target = input.request as BrowserPageRequest;
-      if (!target || !['linovelib','biquting','bg94','washai'].includes(target.source) || typeof target.url !== 'string' || typeof target.selector !== 'string' || target.selector.length > 1000) throw new Error('书源请求无效。');
+      if (!target || !['linovelib','biquting','bg94','washai','manhuahao'].includes(target.source) || typeof target.url !== 'string' || typeof target.selector !== 'string' || target.selector.length > 1000) throw new Error('书源请求无效。');
       if (session && session.request.source !== target.source) throw new Error('书源会话不匹配。');
       if (!session) ({ id, session } = await createSession(target));
       if (session.busy) throw new Error('网页正在加载，请稍后。');
@@ -97,12 +97,12 @@ export async function handleSourceBrowser(request: Request): Promise<Response> {
       } else if (input.action !== 'snapshot') throw new Error('操作无效。');
       const url = session.page.url();
       if (!allowedBrowserUrl(session.request.source,url)) throw new Error('网页已离开书源网站。');
-      const snapshot = await session.page.evaluate(snapshotScript(session.request.selector)) as BrowserSnapshot;
+      const snapshot = await session.page.evaluate(snapshotScript(session.request.selector, session.request.source)) as BrowserSnapshot;
       if (snapshot.html.length > 5*1024*1024) throw new Error('网页内容超过 5 MB。');
       const presentation = browserPagePresentation(snapshot, Date.now() - session.started);
-      const ready = session.request.source === 'washai' ? presentation === 'ready' : browserPageReady(snapshot.title,snapshot.found,snapshot.text);
+      const ready = ['washai', 'manhuahao'].includes(session.request.source) ? presentation === 'ready' : browserPageReady(snapshot.title,snapshot.found,snapshot.text);
       if (ready) return json({ id, ready: true, url, html: snapshot.html });
-      if (session.request.source === 'washai' && presentation === 'background') return json({ id, ready: false, needsInteraction: false, url });
+      if (['washai', 'manhuahao'].includes(session.request.source) && presentation === 'background') return json({ id, ready: false, needsInteraction: false, url });
       const screenshot = (await session.page.screenshot({ type: 'jpeg', quality: 65, timeout: 5000 })).toString('base64');
       return json({ id, ready: false, needsInteraction: true, url, title: snapshot.title, screenshot });
     } finally { session.busy = false; }

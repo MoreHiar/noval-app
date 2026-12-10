@@ -1,0 +1,32 @@
+{
+  "bookSourceName": "漫漫漫画",
+  "bookSourceUrl": "https://www.manmanapp.com",
+  "bookSourceType": 2,
+  "bookSourceGroup": "漫画",
+  "bookSourceComment": "公开搜索与作品目录；付费章节会提示客户端订阅，已移除订阅弹窗依赖。",
+  "enabled": true,
+  "enabledExplore": false,
+  "searchUrl": "/search/index.html?keyword={{key}}",
+  "ruleSearch": {
+    "bookList": ".classification",
+    "name": ".title a@text",
+    "bookUrl": ".title a@href",
+    "author": ".subtitle a@text",
+    "intro": ".text@text",
+    "coverUrl": "img@src"
+  },
+  "ruleBookInfo": {
+    "name": ".cartoon > ul > li.title@ownText",
+    "author": ".describe_title a@text",
+    "intro": ".is_show_more@ownText",
+    "coverUrl": ".cartoon .pic img@src"
+  },
+  "ruleToc": {
+    "chapterList": ".comic_list a",
+    "chapterName": "h3@text",
+    "chapterUrl": "href"
+  },
+  "ruleContent": {
+    "content": ".man_img"
+  }
+}

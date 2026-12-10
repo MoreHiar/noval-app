@@ -1,0 +1,37 @@
+{
+  "bookSourceName": "漫画号",
+  "bookSourceUrl": "https://www.manhuahao.com",
+  "bookSourceType": 2,
+  "bookSourceGroup": "漫画",
+  "bookSourceComment": "公开搜索、完整目录及页面图片清单，无需弹窗验证。",
+  "enabled": true,
+  "enabledExplore": true,
+  "searchUrl": "/search?q={{key}}",
+  "exploreUrl": "首页::/",
+  "ruleSearch": {
+    "bookList": ".comic-card",
+    "name": "h3 a@text",
+    "bookUrl": "h3 a@href",
+    "coverUrl": "img@src"
+  },
+  "ruleExplore": {
+    "bookList": ".comic-card",
+    "name": "h3 a@text",
+    "bookUrl": "h3 a@href",
+    "coverUrl": "img@src"
+  },
+  "ruleBookInfo": {
+    "name": "h1@text",
+    "author": ".detail-info dl > div:first-child dd@text",
+    "intro": ".comic-content@text",
+    "coverUrl": ".detail-cover img@src"
+  },
+  "ruleToc": {
+    "chapterList": ".chapter-grid a",
+    "chapterName": "text",
+    "chapterUrl": "href"
+  },
+  "ruleContent": {
+    "content": "#chapter-images img"
+  }
+}
