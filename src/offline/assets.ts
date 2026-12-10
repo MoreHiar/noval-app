@@ -1,3 +1,4 @@
+import { sourceRequestPolicy } from '../sources/request-policy';
 import { Directory, File, Paths } from 'expo-file-system';
 import MD5 from 'crypto-js/md5';
 
@@ -23,7 +24,11 @@ export async function storeAsset(scope: AssetScope, owner: string, url: string, 
       if (staging.exists) staging.delete();
       try {
         if (url.startsWith('file:')) await new File(url).copy(staging, { overwrite: true });
-        else await File.downloadFileAsync(url, staging, { idempotent: true, signal: controller.signal });
+        else {
+          const finish = sourceRequestPolicy.background(url);
+          try { await sourceRequestPolicy.run(url, controller.signal, () => File.downloadFileAsync(url, staging, { idempotent: true, signal: controller.signal })); }
+          finally { finish(); }
+        }
         controller.signal.throwIfAborted();
         if (!staging.size) throw new Error('资源内容为空。');
         await staging.move(file, { overwrite: true });

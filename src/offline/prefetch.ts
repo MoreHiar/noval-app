@@ -1,3 +1,4 @@
+import { beginBackgroundRequests, rateLimitInfo } from '../sources/request-policy';
 import type { Chapter, ChapterMeta, SourceAdapter } from '../domain/books';
 import { removeAssets } from './assets';
 import { localizeChapter, hasOfflineChapter, resolveChapter } from './repository';
@@ -5,6 +6,13 @@ import { localizeChapter, hasOfflineChapter, resolveChapter } from './repository
 const chapters = new Map<string, Chapter>();
 const owners = new Set<string>();
 let controller: AbortController | undefined;
+let activeSource = '';
+const suspended = new Map<string, number>();
+export function suspendPrefetch(sourceId: string) {
+  suspended.set(sourceId, (suspended.get(sourceId) ?? 0) + 1);
+  if (activeSource === sourceId) controller?.abort();
+  return () => { const count = (suspended.get(sourceId) ?? 1) - 1; if (count > 0) suspended.set(sourceId, count); else suspended.delete(sourceId); };
+}
 let work: Promise<unknown> = Promise.resolve();
 const keyOf = (sourceId: string, bookId: string, chapterId: string) => JSON.stringify([sourceId, bookId, chapterId]);
 export function clearPrefetch() {
@@ -20,7 +28,9 @@ export async function readPrefetchedChapter(sourceId: string, bookId: string, ch
   try { return await resolveChapter(chapter); } catch { return null; }
 }
 export function prefetchNext(source: SourceAdapter, bookId: string, catalog: ChapterMeta[], chapterId: string, count: number) {
+  if (suspended.has(source.info.id)) return () => {};
   controller?.abort();
+  activeSource = source.info.id;
   const request = new AbortController(); controller = request;
   const index = catalog.findIndex(item => item.id === chapterId);
   const targets = index < 0 ? [] : catalog.slice(index + 1, index + 1 + count).filter(item => !item.locked);
@@ -30,20 +40,23 @@ export function prefetchNext(source: SourceAdapter, bookId: string, catalog: Cha
   const operation = work.catch(() => undefined).then(async () => {
     request.signal.throwIfAborted();
     for (const key of owners) if (!keep.has(key)) { await removeAssets('prefetch', key); owners.delete(key); }
-    for (const meta of targets) {
-      request.signal.throwIfAborted();
-      const key = keyOf(source.info.id, bookId, meta.id);
-      if (chapters.has(key)) continue;
-      try {
-        // Downloaded chapters already include their images and fonts.
-        if (await hasOfflineChapter(source.info.id, bookId, meta.id)) continue;
-        const chapter = await source.getChapter(bookId, meta.id, request.signal);
-        if (!chapter) continue;
-        owners.add(key);
-        const local = await localizeChapter(chapter, 'prefetch', key, request.signal);
-        if (!request.signal.aborted) chapters.set(key, local);
-      } catch { if (request.signal.aborted) break; }
-    }
+    const endBackground = beginBackgroundRequests(bookId);
+    try {
+      for (const meta of targets) {
+        request.signal.throwIfAborted();
+        const key = keyOf(source.info.id, bookId, meta.id);
+        if (chapters.has(key)) continue;
+        try {
+          // Downloaded chapters already include their images and fonts.
+          if (await hasOfflineChapter(source.info.id, bookId, meta.id)) continue;
+          const chapter = await source.getChapter(bookId, meta.id, request.signal);
+          if (!chapter) continue;
+          owners.add(key);
+          const local = await localizeChapter(chapter, 'prefetch', key, request.signal);
+          if (!request.signal.aborted) chapters.set(key, local);
+        } catch (error) { if (request.signal.aborted || rateLimitInfo(error)) break; }
+      }
+    } finally { endBackground(); }
   });
   work = operation.catch(() => undefined);
   return () => request.abort();

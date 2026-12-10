@@ -72,7 +72,7 @@ async function requestSource(input: RelayInput, signal: AbortSignal, asset = fal
   signal.throwIfAborted();
   if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new Error('书源域名未解析到可访问的公网地址。');
   const address = addresses.find(item => item.family === 4) ?? addresses[0];
-  return new Promise<{ status: number; contentType: string; body: string; location?: string }>((resolve, reject) => {
+  return new Promise<{ status: number; contentType: string; body: string; location?: string; retryAfter?: string }>((resolve, reject) => {
     const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
     const outgoing = send(url, {
       method: input.method, signal, family: address.family,
@@ -102,7 +102,7 @@ async function requestSource(input: RelayInput, signal: AbortSignal, asset = fal
         } else chunks.push(chunk);
       });
       stream.on('error', reject);
-      stream.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString(asset ? 'base64' : 'utf8'), contentType: incoming.headers['content-type'] ?? '' }));
+      stream.on('end', () => resolve({ status, body: Buffer.concat(chunks).toString(asset ? 'base64' : 'utf8'), contentType: incoming.headers['content-type'] ?? '', retryAfter: typeof incoming.headers['retry-after'] === 'string' ? incoming.headers['retry-after'] : undefined }));
     });
     outgoing.on('error', reject);
     outgoing.end(input.body);
@@ -180,6 +180,7 @@ export async function handleOfflineAsset(request: Request): Promise<Response> {
       catch { return Response.json({ error: '不支持此离线资源地址。' }, { status: 403 }); }
       const result = await requestSource({ url, method: 'GET', headers: {} }, controller.signal, true);
       if (result.location) { url = new URL(result.location, url).href; continue; }
+      if (result.status === 429) return Response.json({ error: '资源请求较频繁，请稍后重试。' }, { status: 429, headers: result.retryAfter ? { 'Retry-After': result.retryAfter } : {} });
       if (result.status < 200 || result.status >= 300) return Response.json({ error: '离线资源下载失败。' }, { status: 502 });
       if (!/^(image\/|font\/|application\/(?:octet-stream|font|x-font))/i.test(result.contentType)) return Response.json({ error: '离线资源格式无效。' }, { status: 415 });
       return new Response(new Uint8Array(Buffer.from(result.body, 'base64')), { headers: { 'Content-Type': result.contentType, 'Cache-Control': 'no-store' } });

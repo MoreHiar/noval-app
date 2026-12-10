@@ -177,3 +177,50 @@ test('clearing a session aborts a prefetch and waits before deleting partially w
   assert.equal(await prefetch.readPrefetchedChapter(book.sourceId, book.id, '2'), null);
   assert.equal(resources.size, 0);
 });
+
+test('a persistent 429 pauses the book at the same chapter, preserves progress and never requests later chapters', async t => {
+  const { downloads, repository } = await harness(t);
+  const transfer = require('../src/offline/transfer-policy.ts');
+  const { SourceHttpError } = require('../src/sources/request-policy.ts');
+  const original = transfer.withRateLimitRetry;
+  const waitingStates = [];
+  t.mock.method(transfer, 'withRateLimitRetry', (operation, options) => original(operation, { ...options, random: () => 0, delay: async () => {
+    waitingStates.push(downloads.getDownloadJobs().find(job => job.key === repository.offlineKey(book.sourceId, book.id)).state);
+  } }));
+  const calls = [];
+  const source = adapter({ getChapters: async () => [meta('1'), meta('2'), meta('3')], getChapter: async (_bookId, id) => { calls.push(id); if (id === '2') throw new SourceHttpError(429, '30'); return chapter(id); } });
+  await downloads.startDownload(source, book, [meta('1'), meta('2'), meta('3')]);
+  assert.deepEqual(calls, ['1', '2', '2', '2', '2']);
+  assert.deepEqual(waitingStates, ['waiting', 'waiting', 'waiting']);
+  assert.deepEqual((await repository.getDownload(book.sourceId, book.id)).completed, ['1']);
+  const job = downloads.getDownloadJobs().find(job => job.key === repository.offlineKey(book.sourceId, book.id));
+  assert.equal(job.state, 'paused');
+  assert.equal(job.completed, 1);
+  assert.match(job.error, /限流/);
+});
+
+test('same-source books queue and queued cancellation does not block the active book', async t => {
+  const { downloads, repository, prefetch } = await harness(t);
+  let entered, finish;
+  const started = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { finish = resolve; });
+  const source = adapter({ getChapters: async bookId => [{ ...meta('1'), bookId }], getChapter: async (bookId, id) => { entered(); await gate; return { ...chapter(id), bookId }; } });
+  const first = downloads.startDownload(source, book, [meta('1')]);
+  await started;
+  const other = { ...book, id: 'book-2' };
+  const second = downloads.startDownload(source, other, [{ ...meta('1'), bookId: other.id }]);
+  await eventually(async () => !!await repository.getDownload(other.sourceId, other.id));
+  assert.equal(downloads.getDownloadJobs().find(job => job.key === repository.offlineKey(other.sourceId, other.id)).state, 'queued');
+  const prefetchCalls = [];
+  prefetch.prefetchNext(adapter({ getChapter: async (_bookId, id) => { prefetchCalls.push(id); return chapter(id); } }), book.id, [meta('1'), meta('2')], '1', 1);
+  await new Promise(setImmediate);
+  assert.deepEqual(prefetchCalls, []);
+  await downloads.waitForDownload(repository.offlineKey(other.sourceId, other.id));
+  await second;
+  const thirdBook = { ...book, id: 'book-3' };
+  const third = downloads.startDownload(source, thirdBook, [{ ...meta('1'), bookId: thirdBook.id }]);
+  await eventually(async () => !!await repository.getDownload(thirdBook.sourceId, thirdBook.id));
+  assert.equal(downloads.getDownloadJobs().find(job => job.key === repository.offlineKey(thirdBook.sourceId, thirdBook.id)).state, 'queued');
+  finish(); await first; await third;
+  assert.deepEqual((await repository.getDownload(book.sourceId, book.id)).completed, ['1']);
+});

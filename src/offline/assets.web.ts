@@ -1,3 +1,4 @@
+import { sourceRequestPolicy, SourceHttpError } from '../sources/request-policy';
 import MD5 from 'crypto-js/md5';
 export type AssetScope = 'downloads' | 'prefetch';
 let database: Promise<IDBDatabase> | undefined;
@@ -31,16 +32,17 @@ export async function storeAsset(scope: AssetScope, owner: string, url: string, 
     const timer = setTimeout(cancel, 45000);
     let response: Response;
     try {
-      try { response = await fetch(url, { signal: controller.signal, referrerPolicy: 'no-referrer' }); }
-      catch (error) {
-        if (controller.signal.aborted || !/^https:\/\/(?:img\.guazicdn\.com|lf[36]-awef\.bytetos\.com)\//.test(url)) throw error;
-        response = await fetch(`/api/offline-asset?url=${encodeURIComponent(url)}`, { signal: controller.signal });
-      }
-      if (!response.ok) throw new Error(`资源下载失败：HTTP ${response.status}`);
-      const blob = await response.blob();
-      if (!blob.size) throw new Error('资源内容为空。');
-      signal?.throwIfAborted();
-      await operation('readwrite', store => store.put(blob, key));
+      const endBackground = sourceRequestPolicy.background(url);
+      try {
+        // These CDNs omit CORS headers; avoid sending the same asset request twice.
+        const target = /^https:\/\/(?:img\.guazicdn\.com|lf[36]-awef\.bytetos\.com)\//.test(url) ? `/api/offline-asset?url=${encodeURIComponent(url)}` : url;
+        response = await sourceRequestPolicy.run(url, controller.signal, () => fetch(target, { signal: controller.signal, referrerPolicy: 'no-referrer' }));
+        if (!response.ok) throw new SourceHttpError(response.status, response.headers.get('retry-after'));
+        const blob = await response.blob();
+        if (!blob.size) throw new Error('资源内容为空。');
+        signal?.throwIfAborted();
+        await operation('readwrite', store => store.put(blob, key));
+      } finally { endBackground(); }
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', cancel); }
   }
   return key;

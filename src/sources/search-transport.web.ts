@@ -1,3 +1,4 @@
+import { sourceRequestPolicy } from './request-policy';
 import type { SearchRequest, SearchResponse } from './search-transport';
 import { createWashaiTransport } from './washai-transport';
 
@@ -20,9 +21,10 @@ async function fetchDirectResponse(request: SearchRequest, signal: AbortSignal):
   if (typeof result.body !== 'string' || typeof result.url !== 'string' || !Number.isInteger(result.status)) throw new Error('书源转发服务响应格式无效。');
   return {
     ok: result.status >= 200 && result.status < 300, status: result.status, url: result.url,
-    headers: new Headers({ 'Content-Type': result.contentType ?? '' }),
+    headers: new Headers({ 'Content-Type': result.contentType ?? '', ...(typeof result.retryAfter === 'string' ? { 'Retry-After': result.retryAfter } : {}) }),
     text: async () => result.body,
   };
 }
 
-export const fetchSearchResponse = createWashaiTransport(fetchDirectResponse);
+const transport = createWashaiTransport(fetchDirectResponse);
+export const fetchSearchResponse = (request: SearchRequest, signal: AbortSignal) => sourceRequestPolicy.run(request.url, signal, () => transport(request, signal));

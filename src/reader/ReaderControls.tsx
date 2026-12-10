@@ -1,14 +1,14 @@
-import { NumberSetting } from '../components/NumberSetting';
+import { ReaderSettings } from './ReaderSettings';
 import { DownloadButton } from '../offline/DownloadButton';
 import { useAppTheme } from '../state/appearance';
 import { useThemedStyles, type AppTheme } from '../components/theme';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import type { Book, ChapterMeta } from '../domain/books';
 import { useLibrary } from '../state/library';
-import { READER_FONT_OPTIONS, TURN_ANIMATION_OPTIONS, type ReaderPreferences } from './preferences';
+import { type ReaderPreferences } from './preferences';
 
 type Panel = 'menu' | 'chapters' | 'settings';
 type Props = {
@@ -57,9 +57,9 @@ export function ReaderControls(props: Props) {
   }
 
   return <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent supportedOrientations={["portrait", "landscape-left", "landscape-right"]} animationType="fade" onRequestClose={() => panel === 'menu' ? close() : setPanel('menu')}>
-    <View style={styles.overlay}>
+    <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><View style={[styles.overlay, panel === 'settings' && styles.settingsOverlay]}>
       <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="收起阅读菜单" />
-      <View style={[styles.topBar, { paddingTop: insets.top, paddingLeft: Math.max(insets.left, 12), paddingRight: Math.max(insets.right, 12) }]}>
+      {panel !== 'settings' ? <View style={[styles.topBar, { paddingTop: insets.top, paddingLeft: Math.max(insets.left, 12), paddingRight: Math.max(insets.right, 12) }]}>
         <View style={styles.topRow}>
           <Pressable style={styles.iconButton} onPress={onBack} accessibilityRole="button" accessibilityLabel="返回"><Icon name="back" /></Pressable>
           <Text numberOfLines={1} style={styles.bookTitle}>{book?.title ?? '阅读'}</Text>
@@ -69,9 +69,9 @@ export function ReaderControls(props: Props) {
           </Pressable>
         </View>
         {shelfError ? <Text accessibilityRole="alert" style={styles.error}>{shelfError}</Text> : null}
-      </View>
+      </View> : null}
 
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12), paddingLeft: insets.left, paddingRight: insets.right, maxHeight: Math.max(180, height - insets.top - 76) }]}>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12), paddingLeft: insets.left, paddingRight: insets.right, maxHeight: panel === 'settings' ? Math.min(420, Math.max(180, height * 0.52)) : Math.max(180, height - insets.top - 76) }]}>
         {panel === 'chapters' ? <View style={[styles.catalog, { height: Math.min(height * 0.58, 500) }]}>
           <View style={styles.panelHeading}>
             <View style={styles.headingCopy}><Text style={styles.panelTitle}>章节目录</Text><Text style={styles.caption}>共 {chapters.length} 章 · 当前第 {chapterIndex + 1} 章</Text></View>
@@ -82,40 +82,26 @@ export function ReaderControls(props: Props) {
             renderItem={({ item, index }) => <Pressable onPress={() => item.id === chapterId ? close() : onChapter(item)} disabled={busy || item.locked} accessibilityRole="button" accessibilityLabel={`${item.title}${item.locked ? '，未解锁' : item.id === chapterId ? '，正在阅读' : ''}`} accessibilityState={{ selected: item.id === chapterId, disabled: busy || !!item.locked }} style={({ pressed }) => [styles.chapterRow, item.id === chapterId && styles.currentChapter, item.locked && styles.disabled, pressed && styles.pressed]}>
               <Text style={styles.chapterIndex}>{String(index + 1).padStart(2, '0')}</Text><Text numberOfLines={2} style={[styles.chapterTitle, item.id === chapterId && styles.activeText]}>{item.title}</Text><Text style={styles.chapterState}>{item.locked ? '未解锁' : item.id === chapterId ? '在读' : '›'}</Text>
             </Pressable>} />
-        </View> : panel === 'settings' ? <ScrollView style={styles.settings} contentContainerStyle={styles.settingsContent}>
-          <View style={styles.panelHeading}><View style={styles.headingCopy}><Text style={styles.panelTitle}>阅读设置</Text><Text style={styles.caption}>找到舒服的阅读节奏</Text></View><Pressable style={styles.iconButton} onPress={() => setPanel('menu')} accessibilityRole="button" accessibilityLabel="收起阅读设置"><Icon name="close" /></Pressable></View>
-          <View style={styles.settingRow}><Text style={styles.settingLabel}>字号</Text><View style={styles.fontStepper}>
-            <Pressable disabled={preferences.fontSize <= 14} onPress={() => onPreferences({ fontSize: preferences.fontSize - 2 })} accessibilityRole="button" accessibilityLabel="减小字号" style={[styles.stepButton, preferences.fontSize <= 14 && styles.disabled]}><Text style={styles.stepText}>A−</Text></Pressable>
-            <Text style={styles.fontValue}>{preferences.fontSize}</Text>
-            <Pressable disabled={preferences.fontSize >= 30} onPress={() => onPreferences({ fontSize: preferences.fontSize + 2 })} accessibilityRole="button" accessibilityLabel="增大字号" style={[styles.stepButton, preferences.fontSize >= 30 && styles.disabled]}><Text style={styles.stepText}>A＋</Text></Pressable>
-          </View></View>
-          <View style={{ paddingHorizontal: 24 }}>
-            <NumberSetting label="行间距" value={preferences.lineSpacing} min={1} max={3} step={0.05} suffix="倍" onChange={lineSpacing => onPreferences({ lineSpacing })} />
-            <NumberSetting label="段间距" value={preferences.paragraphSpacing} min={0} max={80} suffix="点" onChange={paragraphSpacing => onPreferences({ paragraphSpacing })} />
-            <NumberSetting label="提前缓存" value={preferences.prefetchChapters} min={0} max={20} suffix="章" onChange={prefetchChapters => onPreferences({ prefetchChapters })} />
-          </View>
-          <Text style={styles.settingsHint}>提前缓存：0 为关闭，离开应用后清除</Text>
-          <View style={styles.settingRow}><Text style={styles.settingLabel}>字体</Text><View style={[styles.options, { flexWrap: 'wrap' }]}>{READER_FONT_OPTIONS.map(option => <Pressable key={option.value} onPress={() => onPreferences({ font: option.value })} accessibilityRole="radio" aria-checked={option.value === preferences.font} style={[styles.option, { minWidth: 90 }, option.value === preferences.font && styles.selectedOption]}><Text style={[styles.optionText, option.value === preferences.font && styles.activeText]}>{option.label}</Text></Pressable>)}</View></View>
-          <View style={styles.settingRow}><Text style={styles.settingLabel}>翻页动画</Text><View style={styles.options}>{TURN_ANIMATION_OPTIONS.map(option => <Pressable key={option.value} onPress={() => onPreferences({ animation: option.value })} accessibilityRole="radio" aria-checked={option.value === preferences.animation} style={[styles.option, option.value === preferences.animation && styles.selectedOption]}><Text style={[styles.optionText, option.value === preferences.animation && styles.activeText]}>{option.label}</Text></Pressable>)}</View></View>
-          <Text style={styles.settingsHint}>设置即时生效，并自动保存</Text>
-        </ScrollView> : <View style={styles.chapterNavigation}>
+        </View> : panel === 'settings' ? <ReaderSettings preferences={preferences} onPreferences={onPreferences} onClose={close} error={error} /> : <View style={styles.chapterNavigation}>
           <Pressable onPress={() => previous && onChapter(previous)} disabled={busy || !previous || previous.locked} accessibilityRole="button" style={[styles.chapterButton, (!previous || previous.locked || busy) && styles.disabled]}><Text style={styles.navigationText}>上一章</Text></Pressable>
           <View style={styles.readingPosition}><Text numberOfLines={1} style={styles.positionTitle}>{chapters[chapterIndex]?.title ?? '当前章节'}</Text><Text style={styles.caption}>{pageLabel}</Text></View>
           <Pressable onPress={() => next && onChapter(next)} disabled={busy || !next || next.locked} accessibilityRole="button" style={[styles.chapterButton, (!next || next.locked || busy) && styles.disabled]}><Text style={styles.navigationText}>下一章</Text></Pressable>
         </View>}
         {panel === 'menu' && book && getSource(book.sourceId) ? <View style={{ paddingHorizontal: 24, paddingBottom: 12 }}><DownloadButton source={getOnlineSource(book.sourceId) ?? getSource(book.sourceId)!} book={book} chapters={chapters} /></View> : null}
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        <View style={styles.tools}>
+        {error && panel !== 'settings' ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        {panel !== 'settings' ? <View style={styles.tools}>
           <Pressable style={[styles.tool, panel === 'chapters' && styles.activeTool]} onPress={() => setPanel(panel === 'chapters' ? 'menu' : 'chapters')} accessibilityRole="button" accessibilityLabel="章节目录" aria-expanded={panel === 'chapters'}><Icon name="chapters" color={panel === 'chapters' ? theme.success : undefined} /><Text style={[styles.toolLabel, panel === 'chapters' && styles.activeText]}>目录</Text></Pressable>
           <View style={styles.toolDivider} />
-          <Pressable style={[styles.tool, panel === 'settings' && styles.activeTool]} onPress={() => setPanel(panel === 'settings' ? 'menu' : 'settings')} accessibilityRole="button" accessibilityLabel="阅读设置" aria-expanded={panel === 'settings'}><Icon name="settings" color={panel === 'settings' ? theme.success : undefined} /><Text style={[styles.toolLabel, panel === 'settings' && styles.activeText]}>设置</Text></Pressable>
-        </View>
+          <Pressable style={styles.tool} onPress={() => setPanel('settings')} accessibilityRole="button" accessibilityLabel="阅读设置"><Icon name="settings" /><Text style={styles.toolLabel}>设置</Text></Pressable>
+        </View> : null}
       </View>
-    </View>
+    </View></KeyboardAvoidingView>
   </Modal>;
 }
 
 const createStyles = (theme: AppTheme) => StyleSheet.create({
+  keyboard: { flex: 1 },
+  settingsOverlay: { justifyContent: 'flex-end' },
   overlay: { flex: 1, justifyContent: 'space-between', backgroundColor: 'rgba(38, 33, 26, 0.24)' },
   topBar: { backgroundColor: theme.readerPaper, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.readerLine },
   topRow: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -145,19 +131,6 @@ const createStyles = (theme: AppTheme) => StyleSheet.create({
   chapterTitle: { flex: 1, fontSize: 14, color: theme.readerInk },
   chapterState: { color: theme.success, fontSize: 11 },
   activeText: { color: theme.success, fontWeight: '700' },
-  settings: { flexShrink: 1 },
-  settingsContent: { paddingBottom: 12 },
-  settingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 12, gap: 14 },
-  settingLabel: { width: 56, fontSize: 13, color: theme.readerMuted },
-  fontStepper: { flex: 1, minWidth: 180, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepButton: { flex: 1, minHeight: 44, borderRadius: 10, backgroundColor: theme.readerControl, alignItems: 'center', justifyContent: 'center' },
-  stepText: { color: theme.readerInk, fontSize: 18 },
-  fontValue: { minWidth: 28, textAlign: 'center', color: theme.success, fontSize: 16, fontVariant: ['tabular-nums'] },
-  options: { flex: 1, minWidth: 180, flexDirection: 'row', gap: 6 },
-  option: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderRadius: 10, backgroundColor: theme.readerControl, borderWidth: 1, borderColor: 'transparent' },
-  selectedOption: { borderColor: theme.line, backgroundColor: theme.successSoft },
-  optionText: { color: theme.readerMuted, fontSize: 12, textAlign: 'center' },
-  settingsHint: { textAlign: 'center', fontSize: 11, color: theme.readerMuted, paddingTop: 9 },
   error: { color: theme.danger, fontSize: 12, paddingHorizontal: 24, paddingVertical: 8, textAlign: 'center' },
   empty: { padding: 24, color: theme.readerMuted, textAlign: 'center' },
   disabled: { opacity: 0.35 },
