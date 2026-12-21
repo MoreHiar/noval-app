@@ -56,6 +56,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "run:android": "~/Library/Android/sdk/emulator/emulator -avd Pixel_9a",
     "test:search": "node --test tests/search.cjs tests/source-relay.cjs",
     "test:media": "node --test tests/media.cjs",
     "test:dramas": "node --test tests/hongguo.cjs tests/drama-library.cjs",
