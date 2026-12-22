@@ -176,3 +176,152 @@ test('playback service loads its media preparer and retries the backup for the s
   await assert.rejects(getDramaPlayback(id, episodeId, controller.signal), { name: 'AbortError' });
   assert.equal(requested, 1, 'cancelled requests must not resolve a new playback model');
 });
+
+test('runtime preserves distinct access errors for the playback screen', async () => {
+  const runtime = require('../src/dramas/runtimeSession.ts');
+  const { playbackError, isPlaybackRestricted } = require('../src/dramas/deviceClient.ts');
+  for (const [code, message] of [['ANONYMOUS_LIMITED', /匿名/], ['DEVICE_REJECTED', /设备/], ['SIGNATURE_REJECTED', /签名/]]) {
+    const request = runtime.callDramaRuntime('test');
+    runtime.connectDramaRuntime(raw => runtime.finishDramaCall(JSON.parse(raw).id, null, 'internal message', code));
+    await assert.rejects(request, cause => {
+      const shown = playbackError(cause);
+      assert.ok(isPlaybackRestricted(shown));
+      assert.match(shown.message, message);
+      return true;
+    });
+    runtime.disconnectDramaRuntime();
+  }
+  assert.equal(isPlaybackRestricted(new Error('timeout')), false);
+});
+
+test('official fallback matches the website episode and never reuses the first preview for later episodes', async t => {
+  const { officialEpisode } = require('../src/dramas/hongguo.ts');
+  const page = { isSuccess: true, seriesDetail: series, series_id: id, vid, publicVideoSeo: { available: true, seriesId: id, itemId: vid } };
+  const video = { '@type': 'VideoObject', url: `https://hongguoduanju.com/player/${id}/${vid}`, contentUrl: `https://hongguoduanju.com/video/public/${vid}/360p.mp4` };
+  const html = router({ 'player_(series_id)/page': page }) + `<script type="application/ld+json">${JSON.stringify(video)}</script>`;
+  t.mock.method(global, 'fetch', async () => new Response(html));
+  const controller = new AbortController();
+  assert.deepEqual(await officialEpisode(id, 1, controller.signal), { url: video.url, preview: video.contentUrl });
+  assert.deepEqual(await officialEpisode(id, 2, controller.signal), { url: `https://hongguoduanju.com/player/${id}/${otherVid}` });
+  controller.abort();
+  await assert.rejects(officialEpisode(id, 1, controller.signal), { name: 'AbortError' });
+});
+
+function episodeCacheFixture(t) {
+  const paths = ['expo-file-system', '../src/dramas/deviceClient.ts', '../src/dramas/playback.ts', '../src/dramas/dramaService.ts', '../src/dramas/episodeCache.ts'].map(name => require.resolve(name));
+  const saved = paths.map(path => [path, require.cache[path]]);
+  t.after(() => { for (const [path, entry] of saved) { if (entry) require.cache[path] = entry; else delete require.cache[path]; } });
+  const [fsPath, devicePath, playbackPath, servicePath, cachePath] = paths;
+  const files = new Map();
+  const requests = [];
+  const downloads = [];
+  const episodes = Array.from({ length: 7 }, (_, i) => ({ id: String(100001 + i), number: i + 1, playable: i !== 2 }));
+  const detail = { id, episodes };
+  const media = new Map(episodes.map(e => [e.id, { url: `https://example.org/${e.number}.mp4`, protected: false }]));
+  class File {
+    constructor(...parts) { this.uri = parts.length > 1 ? 'file:///' + parts[1] : parts[0]; }
+    get exists() { return files.has(this.uri); }
+    get size() { return files.get(this.uri); }
+    delete() { files.delete(this.uri); }
+    static async downloadFileAsync(url, file, options) {
+      downloads.push(url);
+      files.set(file.uri, 1024);
+      options.signal.throwIfAborted();
+      return file;
+    }
+  }
+  class Directory { create() {} list() { return []; } }
+  const Paths = { cache: 'file:///cache', availableDiskSpace: 1024 ** 3 };
+  require.cache[fsPath] = { exports: { File, Directory, Paths } };
+  require.cache[devicePath] = { exports: {
+    ...require(devicePath),
+    deviceDrama: async () => detail,
+    dramaClient: async () => ({ resolvePlayback: async episodeId => {
+      requests.push(episodeId);
+      const source = media.get(episodeId);
+      if (source instanceof Error) throw source;
+      return { playback: { episode_id: episodeId, duration_seconds: 96, streams: [source] } };
+    } }),
+  } };
+  require.cache[playbackPath] = { exports: {} };
+  delete require.cache[servicePath];
+  delete require.cache[cachePath];
+  const { cachedEpisode, prefetchEpisodes } = require(cachePath);
+  return {
+    File, Paths, media, files, requests, downloads,
+    prefetch: (index, count = 3, signal = new AbortController().signal) => prefetchEpisodes(detail, index, count, signal),
+    hit: number => cachedEpisode(id, episodes[number - 1].id),
+  };
+}
+
+test('cache skips unavailable episodes, reuses the next three, and only evicts earlier files after switching', async t => {
+  const cache = episodeCacheFixture(t);
+  await cache.prefetch(0);
+  assert.deepEqual(cache.requests, ['100002', '100004', '100005']);
+  assert.equal(cache.files.size, 3);
+  const second = cache.hit(2);
+  assert.match(second.url, /^file:/);
+  await cache.prefetch(1);
+  assert.equal(cache.downloads.length, 4);
+  assert.equal(cache.hit(2), second);
+  assert.ok(cache.hit(6));
+  await cache.prefetch(3);
+  assert.equal(cache.hit(2), undefined);
+  assert.equal(cache.files.size, 4);
+  await cache.prefetch(3, 0);
+  assert.equal(cache.files.size, 1);
+  cache.files.clear();
+  assert.equal(cache.hit(4), undefined);
+  await cache.prefetch(6);
+  assert.equal(cache.files.size, 0);
+});
+
+test('prefetch skips protected media and playlists, and stops on a platform restriction or low disk space', async t => {
+  const cache = episodeCacheFixture(t);
+  cache.media.get('100002').protected = true;
+  cache.media.get('100004').url = 'https://example.org/index.m3u8?test=1';
+  await cache.prefetch(0);
+  assert.deepEqual(cache.downloads, ['https://example.org/5.mp4']);
+  cache.media.set('100002', Object.assign(new Error(), { code: 'ANONYMOUS_LIMITED' }));
+  await cache.prefetch(0);
+  assert.equal(cache.requests.length, 4);
+  cache.Paths.availableDiskSpace = 100;
+  await cache.prefetch(4);
+  assert.equal(cache.requests.length, 4);
+});
+
+test('leaving the player aborts the current download, deletes partial data and stops the queue', async t => {
+  const cache = episodeCacheFixture(t);
+  const controller = new AbortController();
+  const started = Promise.withResolvers();
+  cache.File.downloadFileAsync = async (url, file, { signal }) => {
+    cache.files.set(file.uri, 32);
+    started.resolve();
+    await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  };
+  const task = cache.prefetch(0, 3, controller.signal);
+  await started.promise;
+  controller.abort();
+  await task;
+  assert.equal(cache.files.size, 0);
+  assert.equal(cache.hit(2), undefined);
+  assert.equal(cache.requests.length, 1);
+});
+
+test('truncated downloads never become cache hits and do not block the next episode', async t => {
+  const cache = episodeCacheFixture(t);
+  const download = cache.File.downloadFileAsync;
+  cache.File.downloadFileAsync = async (url, file, options) => {
+    if (!url.endsWith('/2.mp4')) return download(url, file, options);
+    cache.files.set(file.uri, 32);
+    options.onProgress({ bytesWritten: 32, totalBytes: 1024 });
+    return file;
+  };
+  await cache.prefetch(0);
+  assert.equal(cache.hit(2), undefined);
+  assert.ok(cache.hit(4));
+  assert.equal(cache.files.size, 2);
+  require('../src/dramas/episodeCache.ts').discardEpisode(id, '100004');
+  assert.equal(cache.hit(4), undefined);
+  assert.equal(cache.files.size, 1);
+});
