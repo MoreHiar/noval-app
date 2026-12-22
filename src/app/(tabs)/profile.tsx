@@ -58,9 +58,9 @@ export default function ProfileScreen() {
         <View style={styles.separator} />
         <Pressable style={styles.row} onPress={() => setSheet('appearance')} accessibilityRole="button" accessibilityLabel={`外观设置，${currentAppearance}`}><View style={styles.rowIcon}><ProfileIcon name="appearance" color={theme.success} size={20} /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>外观</Text><Text style={styles.rowHint}>让明暗，适合此刻</Text></View><Text style={styles.rowValue}>{currentAppearance}</Text><ProfileIcon name="arrow" color={theme.muted} size={14} /></Pressable>
       </View>
-      <Text style={styles.sectionLabel}>换一种故事</Text>
-      <View style={styles.group}><Pressable style={styles.row} onPress={() => router.push('/drama')} accessibilityRole="button" accessibilityLabel="打开短剧"><View style={[styles.rowIcon, styles.sourceTint]}><ProfileIcon name="drama" color={theme.accent} size={20} /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>短剧时光</Text><Text style={styles.rowHint}>发现好剧，接着看</Text></View><ProfileIcon name="arrow" color={theme.muted} size={14} /></Pressable></View>
-      {error || reading.error ? <Text accessibilityRole="alert" style={styles.error}>{error || reading.error}</Text> : null}
+      {/* <Text style={styles.sectionLabel}>换一种故事</Text> */}
+			{/* <View style={styles.group}><Pressable style={styles.row} onPress={() => router.push('/drama')} accessibilityRole="button" accessibilityLabel="打开短剧"><View style={[styles.rowIcon, styles.sourceTint]}><ProfileIcon name="drama" color={theme.accent} size={20} /></View><View style={styles.rowCopy}><Text style={styles.rowTitle}>短剧时光</Text><Text style={styles.rowHint}>发现好剧，接着看</Text></View><ProfileIcon name="arrow" color={theme.muted} size={14} /></Pressable></View> */}
+      {/* {error || reading.error ? <Text accessibilityRole="alert" style={styles.error}>{error || reading.error}</Text> : null} */}
       <View style={styles.footer}><ProfileIcon name="book" size={14} color={theme.muted} /><Text style={styles.footerText}>每一页，都是自己的时间</Text></View>
     </ScrollView>
     <Modal visible={sheet !== null} transparent animationType="fade" onRequestClose={() => setSheet(null)}>
