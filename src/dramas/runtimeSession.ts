@@ -20,11 +20,11 @@ export function disconnectDramaRuntime(message = '播放服务已重置，请重
   pending.clear(); queued.clear();
 }
 
-export function finishDramaCall(id: number, value: unknown, error?: string) {
+export function finishDramaCall(id: number, value: unknown, error?: string, code?: string) {
   const task = pending.get(id);
   if (!task) return;
   clearTimeout(task.timer); pending.delete(id); queued.delete(id);
-  if (error) task.reject(new Error(error)); else task.resolve(value);
+  if (error) task.reject(Object.assign(new Error(error), { code })); else task.resolve(value);
 }
 
 export function callDramaRuntime<T>(method: string, ...args: unknown[]): Promise<T> {

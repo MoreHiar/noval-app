@@ -48,12 +48,23 @@ export async function deviceDrama(id: string): Promise<DramaDetail> {
   return value;
 }
 
-export function playbackError(cause: unknown): Error {
-  const code = (cause as { code?: string })?.code;
-  if (code === 'ANONYMOUS_LIMITED' || code === 'SIGNATURE_REJECTED' || code === 'DEVICE_REJECTED') return new Error('红果暂未返回本集播放地址，请稍后重试或更新设备信息');
-  if (code === 'AUTHENTICATION_REQUIRED' || code === 'CHALLENGE_REQUIRED') return new Error('本集需要在红果官方应用中完成验证');
-  if (code === 'CONTENT_UNAVAILABLE') return new Error('当前剧集暂不可播放');
-  const message = cause instanceof Error ? cause.message : '';
-  return new Error(message || '短剧加载失败，请检查网络后重试');
+const accessErrors = new Map([
+  ['ANONYMOUS_LIMITED', '红果限制了匿名观看，请在红果登录后观看。'],
+  ['DEVICE_REJECTED', '红果未通过当前设备的验证，请在支持的设备上观看。'],
+  ['SIGNATURE_REJECTED', '红果未通过播放请求的签名校验，请在红果官方平台观看。'],
+  ['AUTHENTICATION_REQUIRED', '本集需要在红果官方应用中登录。'],
+  ['CHALLENGE_REQUIRED', '本集需要在红果官方应用中完成验证。'],
+]);
+
+export function isPlaybackRestricted(cause: unknown) {
+  return accessErrors.has((cause as { code?: string })?.code ?? '');
 }
 
+export function playbackError(cause: unknown): Error {
+  const code = (cause as { code?: string })?.code;
+  const message = accessErrors.get(code ?? '');
+  if (message) return Object.assign(new Error(message), { code });
+  if (code === 'CONTENT_UNAVAILABLE') return new Error('当前剧集暂不可播放');
+  if (cause instanceof Error && cause.message) return cause;
+  return new Error('短剧加载失败，请检查网络后重试');
+}

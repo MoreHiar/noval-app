@@ -60,3 +60,16 @@ test('unreadable local history does not block recording new progress', async t =
   await api.rememberEpisode(entry);
   assert.equal((await api.stored()).history[drama.id].position, 42);
 });
+
+test('older libraries default to three upcoming episodes and remember disabling prefetch', async t => {
+  const api = library(t, JSON.stringify({ speed: 1.25 }));
+  await api.savePlaybackSpeed(1.5);
+  assert.equal((await api.stored()).prefetchEpisodes, 3);
+  await api.savePrefetchEpisodes(0);
+  await api.savePrefetchEpisodes(99);
+  await api.rememberEpisode(entry);
+  assert.equal((await api.stored()).prefetchEpisodes, 0);
+  const restored = library(t, JSON.stringify(await api.stored()));
+  await restored.savePlaybackSpeed(1);
+  assert.equal((await restored.stored()).prefetchEpisodes, 0);
+});

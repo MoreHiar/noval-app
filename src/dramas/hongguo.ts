@@ -119,7 +119,7 @@ export function parseDetail(html: string, requestedId: string): DramaDetail {
 
 export function parsePreview(html: string, seriesId: string, videoId: string): DramaPreview {
   const loaders = record(parseRouterData(html).loaderData);
-  const page = record(loaders?.['player_(series_id)/(vid)/page']);
+  const page = record(loaders?.['player_(series_id)/(vid)/page']) ?? record(loaders?.['player_(series_id)/page']);
   const seo = record(page?.publicVideoSeo);
   if (!page || page.isSuccess === false || text(page.series_id) !== seriesId || text(page.vid) !== videoId ||
       seo?.available !== true || text(seo.seriesId) !== seriesId || text(seo.itemId) !== videoId) {
@@ -144,6 +144,7 @@ export function parsePreview(html: string, seriesId: string, videoId: string): D
 }
 
 async function get(path: string, signal?: AbortSignal): Promise<Response> {
+  signal?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
@@ -181,4 +182,22 @@ export async function searchDramas(query: string, page = 1, signal?: AbortSignal
 export async function getDramaPreview(seriesId: string, videoId: string, signal?: AbortSignal): Promise<DramaPreview> {
   if (!SERIES_ID.test(seriesId) || !VIDEO_ID.test(videoId)) throw new Error('剧集编号无效');
   return parsePreview(await (await get(`/player/${seriesId}/${videoId}`, signal)).text(), seriesId, videoId);
+}
+
+// The official website uses its own video IDs. Match the public catalog by episode number.
+export async function officialEpisode(seriesId: string, number: number, signal: AbortSignal) {
+  if (!SERIES_ID.test(seriesId) || !Number.isSafeInteger(number) || number < 1) throw new Error('剧集编号无效');
+  const seriesUrl = `${ORIGIN}/player/${seriesId}`;
+  const html = await (await get(`/player/${seriesId}`, signal)).text();
+  signal.throwIfAborted();
+  const episode = parseDetail(html, seriesId).episodes[number - 1];
+  if (!episode) return { url: seriesUrl };
+  const url = `${seriesUrl}/${episode.id}`;
+  try {
+    const preview = number === 1 ? parsePreview(html, seriesId, episode.id) : await getDramaPreview(seriesId, episode.id, signal);
+    return { url, preview: preview.url };
+  } catch {
+    signal.throwIfAborted();
+    return { url };
+  }
 }

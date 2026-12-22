@@ -41,10 +41,8 @@ function Runtime() {
     if (message.type === 'ready') { connectDramaRuntime(send); return; }
     if (message.type === 'fatal') { disconnectDramaRuntime(message.error); return; }
     if (message.type === 'result') {
-      const error = message.error && (['ANONYMOUS_LIMITED', 'DEVICE_REJECTED', 'SIGNATURE_REJECTED'].includes(message.code ?? '')
-        ? '红果暂未返回本集播放地址，请稍后重试或检查设备设置' : message.code === 'AUTHENTICATION_REQUIRED' || message.code === 'CHALLENGE_REQUIRED'
-          ? '本集需要在红果官方应用中完成验证' : message.error);
-      finishDramaCall(message.id, message.value, error || undefined); return;
+      finishDramaCall(message.id, message.value, message.error, message.code);
+      return;
     }
     let value: unknown;
     try {

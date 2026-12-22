@@ -5,9 +5,11 @@ import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dramaColors as c, DramaIconButton } from '../../components/drama/DramaUI';
 import { readDramaIdentity, saveDramaIdentity } from '../../dramas/deviceIdentity';
+import { savePrefetchEpisodes, useDramaLibrary } from '../../dramas/library';
 
 export default function DramaSettingsScreen() {
   const insets = useSafeAreaInsets();
+  const { prefetchEpisodes } = useDramaLibrary();
   const [deviceId, setDeviceId] = useState('');
   const [userId, setUserId] = useState('');
   const [loading, setLoading] = useState(Platform.OS !== 'web');
@@ -40,6 +42,16 @@ export default function DramaSettingsScreen() {
   };
 
   return <View style={[styles.page, { paddingTop: insets.top }]}><StatusBar style="light" /><View style={styles.header}><DramaIconButton name="back" label="返回短剧" onPress={() => router.back()} /><Text style={styles.headerTitle}>播放设置</Text><View style={{ width: 44 }} /></View><ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]} keyboardShouldPersistTaps="handled">
+    <Text style={styles.title}>提前缓存</Text>
+    <View style={styles.options}>
+      {[0, 1, 2, 3].map(count => (
+        <Pressable key={count} accessibilityRole="button" accessibilityState={{ selected: count === prefetchEpisodes }}
+          style={[styles.option, count === prefetchEpisodes && styles.selected]} onPress={() => void savePrefetchEpisodes(count)}>
+          <Text style={[styles.optionText, count === prefetchEpisodes && styles.selectedText]}>{count ? `${count} 集` : '关闭'}</Text>
+        </Pressable>
+      ))}
+    </View>
+    <Text style={styles.explanation}>播放后依次缓存后续可直接下载的剧集，默认 3 集。使用移动网络时也会消耗流量，切到后台会停止下载。</Text>
     <Text style={styles.title}>设备信息</Text>
     <Text style={styles.explanation}>取不到播放地址时，可填写红果中的设备与用户编号。信息保存在本机，仅用于向红果请求播放地址。</Text>
     {Platform.OS === 'web' ? <Text style={styles.error}>请在 Android 或 iOS 应用中填写。</Text> : loading ? <ActivityIndicator style={styles.loader} /> : <>
@@ -67,6 +79,11 @@ const styles = StyleSheet.create({
   content: { padding: 20, paddingBottom: 50, maxWidth: 600, width: '100%', alignSelf: 'center' },
   title: { color: c.text, fontSize: 22, fontWeight: '700' },
   explanation: { color: c.muted, fontSize: 13, lineHeight: 21, marginTop: 10, marginBottom: 28 },
+  options: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  option: { flex: 1, minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface },
+  selected: { backgroundColor: c.accent },
+  optionText: { fontSize: 14, color: c.text },
+  selectedText: { color: '#251912', fontWeight: '700' },
   field: { marginBottom: 20 },
   label: { color: c.text, fontSize: 13, fontWeight: '700', marginBottom: 9 },
   input: { minHeight: 52, borderWidth: 1, borderColor: c.line, borderRadius: 12, backgroundColor: c.surface, color: c.text, fontSize: 15, paddingHorizontal: 14 },

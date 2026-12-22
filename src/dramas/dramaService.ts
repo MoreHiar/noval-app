@@ -14,7 +14,7 @@ export async function getDrama(seriesId: string, signal?: AbortSignal): Promise<
   } catch (cause) { throw playbackError(cause); }
 }
 
-export async function getDramaPlayback(seriesId: string, episodeId: string, signal?: AbortSignal) {
+export async function getDramaPlayback(seriesId: string, episodeId: string, signal?: AbortSignal, mode: 'watch' | 'prefetch' = 'watch') {
   if (!SERIES_ID.test(seriesId) || !SERIES_ID.test(episodeId)) throw new Error('剧集编号无效，请返回详情重新选集');
   try {
     signal?.throwIfAborted();
@@ -27,6 +27,11 @@ export async function getDramaPlayback(seriesId: string, episodeId: string, sign
     if (playback.episode_id !== episodeId) throw new Error('播放地址与当前集不匹配');
     const streams = playback.streams.filter(s => s.url && !s.dash && !/bytevc2|bvc2/i.test(s.codec ?? ''))
       .sort((a, b) => Math.abs((parseInt(a.definition ?? '', 10) || a.height || 720) - 720) - Math.abs((parseInt(b.definition ?? '', 10) || b.height || 720) - 720));
+    if (mode === 'prefetch') {
+      const direct = streams.find(item => item.protected === false && item.url && /^https:\/\//i.test(item.url) && !/\.(m3u8|mpd)(?:[?#]|$)/i.test(item.url));
+      if (!direct?.url) throw new Error('本集不支持提前缓存');
+      return { url: direct.url, duration: playback.duration_seconds ?? 0, quality: direct.definition ?? '自动' };
+    }
     const stream = streams[0];
     if (!stream?.url) throw new Error('当前集没有兼容的播放格式');
     if (stream.protected && !contentKey) throw new Error('当前集未返回完整播放信息');
